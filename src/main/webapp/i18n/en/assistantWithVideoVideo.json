@@ -1,0 +1,34 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoVideo": {
+      "home": {
+        "title": "Videos",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "Create a new Video",
+        "createOrEditLabel": "Create or edit a Video",
+        "search": "Search for Video",
+        "notFound": "No Videos found"
+      },
+      "created": "A new Video is created with identifier {{ param }}",
+      "updated": "A Video is updated with identifier {{ param }}",
+      "deleted": "A Video is deleted with identifier {{ param }}",
+      "delete": {
+        "question": "Are you sure you want to delete Video {{ id }}?"
+      },
+      "detail": {
+        "title": "Video"
+      },
+      "id": "ID",
+      "title": "Title",
+      "description": "Description",
+      "filePath": "File Path",
+      "fileName": "File Name",
+      "fileSize": "File Size",
+      "duration": "Duration",
+      "status": "Status",
+      "videoQA": "Video QA",
+      "subtitle": "Subtitle",
+      "lectures": "Lectures"
+    }
+  }
+}

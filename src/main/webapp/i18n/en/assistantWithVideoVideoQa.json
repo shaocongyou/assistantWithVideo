@@ -1,0 +1,27 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoVideoQa": {
+      "home": {
+        "title": "Video QAS",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "Create a new Video QA",
+        "createOrEditLabel": "Create or edit a Video QA",
+        "search": "Search for Video QA",
+        "notFound": "No Video QAS found"
+      },
+      "created": "A new Video QA is created with identifier {{ param }}",
+      "updated": "A Video QA is updated with identifier {{ param }}",
+      "deleted": "A Video QA is deleted with identifier {{ param }}",
+      "delete": {
+        "question": "Are you sure you want to delete Video QA {{ id }}?"
+      },
+      "detail": {
+        "title": "Video QA"
+      },
+      "id": "ID",
+      "userQuestion": "User Question",
+      "aiAnswer": "Ai Answer",
+      "video": "Video"
+    }
+  }
+}

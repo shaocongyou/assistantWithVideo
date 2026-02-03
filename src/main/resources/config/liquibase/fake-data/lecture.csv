@@ -1,0 +1,11 @@
+id;version;content;summary;source_type;related_qa_ids;created_at;is_latest;video_id
+1;22650;../fake-data/blob/hipster.txt;yum lest;MANUAL;却 搡 as;2026-01-31T19:41:15;false;1
+2;16329;../fake-data/blob/hipster.txt;hm 托 总共;QA_UPDATE;consequently 吸 onto;2026-02-01T00:01:21;true;2
+3;23119;../fake-data/blob/hipster.txt;熟练;MANUAL;hm apud;2026-01-31T06:58:10;true;3
+4;5779;../fake-data/blob/hipster.txt;meh 粗 unlike;QA_UPDATE;多么 drat whose;2026-02-01T00:32:45;true;4
+5;29516;../fake-data/blob/hipster.txt;where;MANUAL;整齐;2026-01-31T21:35:20;false;5
+6;4324;../fake-data/blob/hipster.txt;坚固;QA_UPDATE;invite aw 清楚;2026-01-31T16:05:19;true;6
+7;20825;../fake-data/blob/hipster.txt;how;QA_UPDATE;after above;2026-01-31T15:00:35;true;7
+8;13714;../fake-data/blob/hipster.txt;擒 beside over;MANUAL;老实 ugh;2026-01-31T23:14:24;true;8
+9;10490;../fake-data/blob/hipster.txt;极;QA_UPDATE;比较 hydrolyse;2026-01-31T11:00:00;false;9
+10;10599;../fake-data/blob/hipster.txt;仅 黑不溜秋 转动;MANUAL;councilman 嚼 稍微;2026-02-01T00:39:05;true;10

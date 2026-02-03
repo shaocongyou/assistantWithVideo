@@ -1,0 +1,33 @@
+{
+  "annotations": {
+    "changelogDate": "20260131210000"
+  },
+  "clientRootFolder": "assistantWithVideo",
+  "databaseType": "sql",
+  "dto": "mapstruct",
+  "fields": [
+    {
+      "documentation": "字幕内容",
+      "fieldName": "content",
+      "fieldType": "TextBlob",
+      "fieldValidateRules": ["required"]
+    }
+  ],
+  "jpaMetamodelFiltering": false,
+  "microserviceName": "assistantWithVideo",
+  "name": "Subtitle",
+  "pagination": "pagination",
+  "readOnly": false,
+  "relationships": [
+    {
+      "otherEntityField": "id",
+      "otherEntityName": "video",
+      "otherEntityRelationshipName": "subtitle",
+      "relationshipName": "video",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one",
+      "relationshipValidateRules": ["required"]
+    }
+  ],
+  "service": "serviceClass"
+}

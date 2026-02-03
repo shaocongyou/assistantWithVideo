@@ -1,0 +1,27 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoVideoQa": {
+      "home": {
+        "title": "Video QAS",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "建立一筆新的 Video QA",
+        "createOrEditLabel": "建立或編輯 Video QA",
+        "search": "搜尋 Video QA",
+        "notFound": "No Video QAS found"
+      },
+      "created": "新的 Video QA 建立成功，識別碼為 {{ param }}",
+      "updated": "識別碼為 {{ param }} 的 Video QA 更新成功",
+      "deleted": "識別碼為 {{ param }} 的 Video QA 刪除成功",
+      "delete": {
+        "question": "您確定要刪除 Video QA {{ id }} 嗎?"
+      },
+      "detail": {
+        "title": "Video QA"
+      },
+      "id": "ID",
+      "userQuestion": "User Question",
+      "aiAnswer": "Ai Answer",
+      "video": "Video"
+    }
+  }
+}

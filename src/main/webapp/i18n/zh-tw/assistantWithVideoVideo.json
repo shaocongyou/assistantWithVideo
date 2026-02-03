@@ -1,0 +1,34 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoVideo": {
+      "home": {
+        "title": "Videos",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "建立一筆新的 Video",
+        "createOrEditLabel": "建立或編輯 Video",
+        "search": "搜尋 Video",
+        "notFound": "No Videos found"
+      },
+      "created": "新的 Video 建立成功，識別碼為 {{ param }}",
+      "updated": "識別碼為 {{ param }} 的 Video 更新成功",
+      "deleted": "識別碼為 {{ param }} 的 Video 刪除成功",
+      "delete": {
+        "question": "您確定要刪除 Video {{ id }} 嗎?"
+      },
+      "detail": {
+        "title": "Video"
+      },
+      "id": "ID",
+      "title": "Title",
+      "description": "Description",
+      "filePath": "File Path",
+      "fileName": "File Name",
+      "fileSize": "File Size",
+      "duration": "Duration",
+      "status": "Status",
+      "videoQA": "Video QA",
+      "subtitle": "Subtitle",
+      "lectures": "Lectures"
+    }
+  }
+}

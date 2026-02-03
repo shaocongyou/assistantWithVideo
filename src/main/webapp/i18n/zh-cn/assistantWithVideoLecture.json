@@ -1,0 +1,32 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoLecture": {
+      "home": {
+        "title": "Lectures",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "创建新 Lecture",
+        "createOrEditLabel": "创建或编辑 Lecture",
+        "search": "查找 Lecture",
+        "notFound": "No Lectures found"
+      },
+      "created": "Lecture {{ param }} 创建成功",
+      "updated": "Lecture {{ param }} 更新成功",
+      "deleted": "Lecture {{ param }} 删除成功",
+      "delete": {
+        "question": "你确定要删除 Lecture {{ id }} 吗？"
+      },
+      "detail": {
+        "title": "Lecture"
+      },
+      "id": "ID",
+      "version": "Version",
+      "content": "Content",
+      "summary": "Summary",
+      "sourceType": "Source Type",
+      "relatedQaIds": "Related Qa Ids",
+      "createdAt": "Created At",
+      "isLatest": "Is Latest",
+      "video": "Video"
+    }
+  }
+}

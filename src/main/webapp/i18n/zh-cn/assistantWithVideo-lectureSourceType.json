@@ -1,0 +1,10 @@
+{
+  "assistantWithVideoApp": {
+    "LectureSourceType": {
+      "null": "",
+      "SUBTITLE": "SUBTITLE",
+      "QA_UPDATE": "QA_UPDATE",
+      "MANUAL": "MANUAL"
+    }
+  }
+}

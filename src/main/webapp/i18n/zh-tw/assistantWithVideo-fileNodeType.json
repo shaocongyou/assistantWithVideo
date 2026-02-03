@@ -1,0 +1,9 @@
+{
+  "assistantWithVideoApp": {
+    "FileNodeType": {
+      "null": "",
+      "FOLDER": "FOLDER",
+      "FILE": "FILE"
+    }
+  }
+}

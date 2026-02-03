@@ -1,0 +1,53 @@
+{
+  "annotations": {
+    "changelogDate": "20260201001000"
+  },
+  "clientRootFolder": "assistantWithVideo",
+  "databaseType": "sql",
+  "dto": "mapstruct",
+  "fields": [
+    {
+      "documentation": "节点名称",
+      "fieldName": "name",
+      "fieldType": "String",
+      "fieldValidateRules": ["required"]
+    },
+    {
+      "documentation": "节点类型：文件夹或文件",
+      "fieldName": "type",
+      "fieldType": "FileNodeType",
+      "fieldValidateRules": ["required"],
+      "fieldValues": "FOLDER,FILE"
+    }
+  ],
+  "jpaMetamodelFiltering": false,
+  "microserviceName": "assistantWithVideo",
+  "name": "FileNode",
+  "pagination": "pagination",
+  "readOnly": false,
+  "relationships": [
+    {
+      "documentation": "父节点（根目录为空）",
+      "otherEntityName": "fileNode",
+      "relationshipName": "parent",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one"
+    },
+    {
+      "documentation": "关联的视频（仅文件类型有效）",
+      "otherEntityName": "video",
+      "relationshipName": "video",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one"
+    },
+    {
+      "documentation": "所属用户",
+      "otherEntityName": "user",
+      "relationshipName": "user",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one",
+      "relationshipValidateRules": ["required"]
+    }
+  ],
+  "service": "serviceClass"
+}

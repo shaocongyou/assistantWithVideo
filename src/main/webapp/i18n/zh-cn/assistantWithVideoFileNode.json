@@ -1,0 +1,33 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoFileNode": {
+      "home": {
+        "title": "File Nodes",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "创建新 File Node",
+        "createOrEditLabel": "创建或编辑 File Node",
+        "search": "查找 File Node",
+        "notFound": "No File Nodes found"
+      },
+      "created": "File Node {{ param }} 创建成功",
+      "updated": "File Node {{ param }} 更新成功",
+      "deleted": "File Node {{ param }} 删除成功",
+      "delete": {
+        "question": "你确定要删除 File Node {{ id }} 吗？"
+      },
+      "detail": {
+        "title": "File Node"
+      },
+      "id": "ID",
+      "name": "Name",
+      "type": "Type",
+      "parent": "Parent",
+      "video": "Video",
+      "user": "User",
+      "help": {
+        "name": "节点名称",
+        "type": "节点类型：文件夹或文件"
+      }
+    }
+  }
+}

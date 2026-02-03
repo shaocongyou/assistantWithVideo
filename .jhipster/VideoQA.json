@@ -1,0 +1,36 @@
+{
+  "annotations": {
+    "changelogDate": "20260131102954"
+  },
+  "clientRootFolder": "assistantWithVideo",
+  "databaseType": "sql",
+  "dto": "mapstruct",
+  "fields": [
+    {
+      "fieldName": "userQuestion",
+      "fieldType": "TextBlob",
+      "fieldValidateRules": ["required"]
+    },
+    {
+      "fieldName": "aiAnswer",
+      "fieldType": "TextBlob"
+    }
+  ],
+  "jpaMetamodelFiltering": false,
+  "microserviceName": "assistantWithVideo",
+  "name": "VideoQA",
+  "pagination": "pagination",
+  "readOnly": false,
+  "relationships": [
+    {
+      "otherEntityField": "id",
+      "otherEntityName": "video",
+      "otherEntityRelationshipName": "videoQA",
+      "relationshipName": "video",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one",
+      "relationshipValidateRules": ["required"]
+    }
+  ],
+  "service": "serviceClass"
+}

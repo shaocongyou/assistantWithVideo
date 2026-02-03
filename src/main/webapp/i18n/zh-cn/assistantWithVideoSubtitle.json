@@ -1,0 +1,29 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoSubtitle": {
+      "home": {
+        "title": "Subtitles",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "创建新 Subtitle",
+        "createOrEditLabel": "创建或编辑 Subtitle",
+        "search": "查找 Subtitle",
+        "notFound": "No Subtitles found"
+      },
+      "created": "Subtitle {{ param }} 创建成功",
+      "updated": "Subtitle {{ param }} 更新成功",
+      "deleted": "Subtitle {{ param }} 删除成功",
+      "delete": {
+        "question": "你确定要删除 Subtitle {{ id }} 吗？"
+      },
+      "detail": {
+        "title": "Subtitle"
+      },
+      "id": "ID",
+      "content": "Content",
+      "video": "Video",
+      "help": {
+        "content": "字幕内容"
+      }
+    }
+  }
+}

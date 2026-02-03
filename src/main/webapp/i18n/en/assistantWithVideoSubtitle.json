@@ -1,0 +1,29 @@
+{
+  "assistantWithVideoApp": {
+    "assistantWithVideoSubtitle": {
+      "home": {
+        "title": "Subtitles",
+        "refreshListLabel": "Refresh list",
+        "createLabel": "Create a new Subtitle",
+        "createOrEditLabel": "Create or edit a Subtitle",
+        "search": "Search for Subtitle",
+        "notFound": "No Subtitles found"
+      },
+      "created": "A new Subtitle is created with identifier {{ param }}",
+      "updated": "A Subtitle is updated with identifier {{ param }}",
+      "deleted": "A Subtitle is deleted with identifier {{ param }}",
+      "delete": {
+        "question": "Are you sure you want to delete Subtitle {{ id }}?"
+      },
+      "detail": {
+        "title": "Subtitle"
+      },
+      "id": "ID",
+      "content": "Content",
+      "video": "Video",
+      "help": {
+        "content": "字幕内容"
+      }
+    }
+  }
+}
