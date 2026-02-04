@@ -137,4 +137,77 @@ public class LectureService {
         LOG.debug("Request to search for a page of Lectures for query {}", query);
         return lectureSearchRepository.search(query, pageable).map(lectureMapper::toDto);
     }
+
+    // ==================== 业务方法 ====================
+
+    /**
+     * Get all lectures by video id.
+     */
+    @Transactional(readOnly = true)
+    public Page<LectureDTO> findByVideoId(Long videoId, Pageable pageable) {
+        LOG.debug("Request to get Lectures by video id: {}", videoId);
+        return lectureRepository.findByVideoId(videoId, pageable).map(lectureMapper::toDto);
+    }
+
+    /**
+     * 创建新版本讲稿
+     */
+    public LectureDTO createLecture(
+        Long videoId,
+        String content,
+        com.mycompany.myapp.domain.enumeration.LectureSourceType sourceType,
+        String relatedQaIds
+    ) {
+        LOG.debug("Request to create Lecture for video: {}, sourceType: {}", videoId, sourceType);
+
+        lectureRepository
+            .findByVideoIdAndIsLatestTrue(videoId)
+            .ifPresent(oldLatest -> {
+                oldLatest.setIsLatest(false);
+                lectureRepository.save(oldLatest);
+                LOG.debug("Marked old lecture {} as not latest", oldLatest.getId());
+            });
+
+        int newVersion = lectureRepository.findMaxVersionByVideoId(videoId).orElse(0) + 1;
+
+        Lecture lecture = new Lecture();
+        lecture.setVersion(newVersion);
+        lecture.setContent(content);
+        lecture.setSourceType(sourceType);
+        lecture.setRelatedQaIds(relatedQaIds);
+        lecture.setCreatedAt(java.time.Instant.now());
+        lecture.setIsLatest(true);
+
+        com.mycompany.myapp.domain.Video video = new com.mycompany.myapp.domain.Video();
+        video.setId(videoId);
+        lecture.setVideo(video);
+
+        lecture = lectureRepository.save(lecture);
+        lectureSearchRepository.index(lecture);
+
+        LOG.info("Created new lecture version {} for video {}", newVersion, videoId);
+        return lectureMapper.toDto(lecture);
+    }
+
+    /**
+     * 获取视频的最新讲稿
+     */
+    @Transactional(readOnly = true)
+    public Optional<LectureDTO> getLatestLecture(Long videoId) {
+        LOG.debug("Request to get latest Lecture for video: {}", videoId);
+        return lectureRepository.findByVideoIdAndIsLatestTrue(videoId).map(lectureMapper::toDto);
+    }
+
+    /**
+     * 获取视频的讲稿历史
+     */
+    @Transactional(readOnly = true)
+    public java.util.List<LectureDTO> getLectureHistory(Long videoId) {
+        LOG.debug("Request to get Lecture history for video: {}", videoId);
+        return lectureRepository
+            .findByVideoIdOrderByVersionDesc(videoId)
+            .stream()
+            .map(lectureMapper::toDto)
+            .collect(java.util.stream.Collectors.toList());
+    }
 }

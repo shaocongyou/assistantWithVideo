@@ -140,12 +140,21 @@ public class LectureResource {
      * {@code GET  /lectures} : get all the lectures.
      *
      * @param pageable the pagination information.
+     * @param videoId optional video id to filter by.
      * @return the {@link ResponseEntity} with status {@code 200 (OK)} and the list of lectures in body.
      */
     @GetMapping("")
-    public ResponseEntity<List<LectureDTO>> getAllLectures(@org.springdoc.core.annotations.ParameterObject Pageable pageable) {
-        LOG.debug("REST request to get a page of Lectures");
-        Page<LectureDTO> page = lectureService.findAll(pageable);
+    public ResponseEntity<List<LectureDTO>> getAllLectures(
+        @org.springdoc.core.annotations.ParameterObject Pageable pageable,
+        @RequestParam(value = "video.id", required = false) Long videoId
+    ) {
+        LOG.debug("REST request to get a page of Lectures, videoId: {}", videoId);
+        Page<LectureDTO> page;
+        if (videoId != null) {
+            page = lectureService.findByVideoId(videoId, pageable);
+        } else {
+            page = lectureService.findAll(pageable);
+        }
         HttpHeaders headers = PaginationUtil.generatePaginationHttpHeaders(ServletUriComponentsBuilder.fromCurrentRequest(), page);
         return ResponseEntity.ok().headers(headers).body(page.getContent());
     }
