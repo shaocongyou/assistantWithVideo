@@ -137,4 +137,24 @@ public class SubtitleService {
         LOG.debug("Request to search for a page of Subtitles for query {}", query);
         return subtitleSearchRepository.search(query, pageable).map(subtitleMapper::toDto);
     }
+
+    // ==================== 业务方法 ====================
+
+    /**
+     * 根据视频ID获取字幕内容
+     */
+    @Transactional(readOnly = true)
+    public String getSubtitleContentByVideoId(Long videoId) {
+        LOG.debug("Request to get subtitle content for video: {}", videoId);
+        return subtitleRepository.findFirstByVideoId(videoId).map(subtitle -> subtitle.getContent()).orElse(null);
+    }
+
+    /**
+     * 根据视频ID获取字幕
+     */
+    @Transactional(readOnly = true)
+    public Optional<SubtitleDTO> findByVideoId(Long videoId) {
+        LOG.debug("Request to get subtitle for video: {}", videoId);
+        return subtitleRepository.findFirstByVideoId(videoId).map(subtitleMapper::toDto);
+    }
 }
