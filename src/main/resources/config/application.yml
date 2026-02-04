@@ -133,7 +133,7 @@ spring:
           group: assistant-with-video
   docker:
     compose:
-      enabled: true
+      enabled: false # 禁用，使用网关的 MySQL
       lifecycle-management: start-only
       file: src/main/docker/mysql.yml
   profiles:

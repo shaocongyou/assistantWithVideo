@@ -30,6 +30,6 @@ spring:
       port: 8500
   docker:
     compose:
-      enabled: true
+      enabled: false # 禁用 Docker Compose，使用网关的中间件
       lifecycle-management: start-only
       file: src/main/docker/mysql.yml
