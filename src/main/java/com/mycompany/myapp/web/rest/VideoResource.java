@@ -43,17 +43,52 @@ public class VideoResource {
 
     private final VideoRepository videoRepository;
 
-    public VideoResource(VideoService videoService, VideoRepository videoRepository) {
+    private final com.mycompany.myapp.service.R2StorageService r2StorageService;
+
+    private final com.mycompany.myapp.service.SiliconFlowSTTService sttService;
+
+    private final com.mycompany.myapp.service.VideoToAudioService videoToAudioService;
+
+    private final com.mycompany.myapp.service.VideoAudioExtractService videoAudioExtractService;
+
+    private final com.mycompany.myapp.service.OpenAIService openAIService;
+
+    private final com.mycompany.myapp.service.SubtitleService subtitleService;
+
+    private final com.mycompany.myapp.service.LectureService lectureService;
+
+    private final com.mycompany.myapp.service.FileNodeService fileNodeService;
+
+    private final com.mycompany.myapp.repository.VideoQARepository videoQARepository;
+
+    public VideoResource(
+        VideoService videoService,
+        VideoRepository videoRepository,
+        com.mycompany.myapp.service.R2StorageService r2StorageService,
+        com.mycompany.myapp.service.SiliconFlowSTTService sttService,
+        com.mycompany.myapp.service.VideoToAudioService videoToAudioService,
+        com.mycompany.myapp.service.VideoAudioExtractService videoAudioExtractService,
+        com.mycompany.myapp.service.OpenAIService openAIService,
+        com.mycompany.myapp.service.SubtitleService subtitleService,
+        com.mycompany.myapp.service.LectureService lectureService,
+        com.mycompany.myapp.service.FileNodeService fileNodeService,
+        com.mycompany.myapp.repository.VideoQARepository videoQARepository
+    ) {
         this.videoService = videoService;
         this.videoRepository = videoRepository;
+        this.r2StorageService = r2StorageService;
+        this.sttService = sttService;
+        this.videoToAudioService = videoToAudioService;
+        this.videoAudioExtractService = videoAudioExtractService;
+        this.openAIService = openAIService;
+        this.subtitleService = subtitleService;
+        this.lectureService = lectureService;
+        this.fileNodeService = fileNodeService;
+        this.videoQARepository = videoQARepository;
     }
 
     /**
      * {@code POST  /videos} : Create a new video.
-     *
-     * @param videoDTO the videoDTO to create.
-     * @return the {@link ResponseEntity} with status {@code 201 (Created)} and with body the new videoDTO, or with status {@code 400 (Bad Request)} if the video has already an ID.
-     * @throws URISyntaxException if the Location URI syntax is incorrect.
      */
     @PostMapping("")
     public ResponseEntity<VideoDTO> createVideo(@Valid @RequestBody VideoDTO videoDTO) throws URISyntaxException {
@@ -68,14 +103,72 @@ public class VideoResource {
     }
 
     /**
+     * {@code POST  /videos/upload} : Upload a new video file.
+     */
+    @PostMapping(value = "/upload", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @io.swagger.v3.oas.annotations.Operation(
+        summary = "上传视频文件",
+        description = "上传视频，本地开发环境直接提取字幕生成讲稿，生产环境上传到 R2"
+    )
+    public ResponseEntity<VideoDTO> uploadVideo(
+        @RequestParam("title") @NotNull String title,
+        @RequestParam(value = "description", required = false) String description,
+        @RequestParam("file") @NotNull org.springframework.web.multipart.MultipartFile file,
+        @RequestParam(value = "folderId", required = false) Long folderId,
+        jakarta.servlet.http.HttpServletRequest request
+    ) throws URISyntaxException {
+        LOG.debug("REST request to upload Video : {}, folderId: {}", title, folderId);
+
+        String currentUser = com.mycompany.myapp.security.SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+
+        // 判断是否是本地开发环境
+        String host = request.getServerName();
+        boolean isLocalDev = "localhost".equals(host) || "127.0.0.1".equals(host);
+        LOG.info("Upload request from host: {}, isLocalDev: {}", host, isLocalDev);
+
+        try {
+            byte[] videoData = file.getBytes();
+            String originalFileName = file.getOriginalFilename();
+
+            VideoDTO videoDTO = new VideoDTO();
+            videoDTO.setTitle(title);
+            videoDTO.setDescription(description);
+            videoDTO.setFileName(originalFileName);
+            videoDTO.setFileSize(file.getSize());
+
+            if (isLocalDev) {
+                // 本地开发：不上传到 R2，直接处理
+                LOG.info("本地开发模式：跳过 R2 上传，直接提取字幕");
+                videoDTO.setFilePath("local://" + originalFileName); // 标记为本地文件
+                videoDTO.setStatus("LOCAL");
+            } else {
+                // 生产环境：上传到 R2
+                String objectName = r2StorageService.uploadFile(file);
+                videoDTO.setFilePath(objectName);
+                videoDTO.setStatus("UPLOADED");
+            }
+
+            videoDTO = videoService.save(videoDTO);
+
+            String fileNodeName = title != null && !title.trim().isEmpty() ? title : originalFileName;
+            fileNodeService.createFile(fileNodeName, folderId, videoDTO.getId(), currentUser);
+            LOG.info("Created FileNode for video {} in folder {}", videoDTO.getId(), folderId);
+
+            // 异步提取音频和字幕（本地和生产都需要）
+            videoAudioExtractService.extractAndUploadAudioAsync(videoDTO.getId(), videoData, originalFileName);
+
+            return ResponseEntity.created(new URI("/api/videos/" + videoDTO.getId()))
+                .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, ENTITY_NAME, videoDTO.getId().toString()))
+                .body(videoDTO);
+        } catch (Exception e) {
+            LOG.error("Error uploading video", e);
+            throw new BadRequestAlertException("Failed to upload video: " + e.getMessage(), ENTITY_NAME, "uploadfailed");
+        }
+    }
+
+    /**
      * {@code PUT  /videos/:id} : Updates an existing video.
-     *
-     * @param id the id of the videoDTO to save.
-     * @param videoDTO the videoDTO to update.
-     * @return the {@link ResponseEntity} with status {@code 200 (OK)} and with body the updated videoDTO,
-     * or with status {@code 400 (Bad Request)} if the videoDTO is not valid,
-     * or with status {@code 500 (Internal Server Error)} if the videoDTO couldn't be updated.
-     * @throws URISyntaxException if the Location URI syntax is incorrect.
      */
     @PutMapping("/{id}")
     public ResponseEntity<VideoDTO> updateVideo(
@@ -89,11 +182,9 @@ public class VideoResource {
         if (!Objects.equals(id, videoDTO.getId())) {
             throw new BadRequestAlertException("Invalid ID", ENTITY_NAME, "idinvalid");
         }
-
         if (!videoRepository.existsById(id)) {
             throw new BadRequestAlertException("Entity not found", ENTITY_NAME, "idnotfound");
         }
-
         videoDTO = videoService.update(videoDTO);
         return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityUpdateAlert(applicationName, true, ENTITY_NAME, videoDTO.getId().toString()))
@@ -101,15 +192,7 @@ public class VideoResource {
     }
 
     /**
-     * {@code PATCH  /videos/:id} : Partial updates given fields of an existing video, field will ignore if it is null
-     *
-     * @param id the id of the videoDTO to save.
-     * @param videoDTO the videoDTO to update.
-     * @return the {@link ResponseEntity} with status {@code 200 (OK)} and with body the updated videoDTO,
-     * or with status {@code 400 (Bad Request)} if the videoDTO is not valid,
-     * or with status {@code 404 (Not Found)} if the videoDTO is not found,
-     * or with status {@code 500 (Internal Server Error)} if the videoDTO couldn't be updated.
-     * @throws URISyntaxException if the Location URI syntax is incorrect.
+     * {@code PATCH  /videos/:id} : Partial updates given fields of an existing video.
      */
     @PatchMapping(value = "/{id}", consumes = { "application/json", "application/merge-patch+json" })
     public ResponseEntity<VideoDTO> partialUpdateVideo(
@@ -123,13 +206,10 @@ public class VideoResource {
         if (!Objects.equals(id, videoDTO.getId())) {
             throw new BadRequestAlertException("Invalid ID", ENTITY_NAME, "idinvalid");
         }
-
         if (!videoRepository.existsById(id)) {
             throw new BadRequestAlertException("Entity not found", ENTITY_NAME, "idnotfound");
         }
-
         Optional<VideoDTO> result = videoService.partialUpdate(videoDTO);
-
         return ResponseUtil.wrapOrNotFound(
             result,
             HeaderUtil.createEntityUpdateAlert(applicationName, true, ENTITY_NAME, videoDTO.getId().toString())
@@ -138,9 +218,6 @@ public class VideoResource {
 
     /**
      * {@code GET  /videos} : get all the videos.
-     *
-     * @param pageable the pagination information.
-     * @return the {@link ResponseEntity} with status {@code 200 (OK)} and the list of videos in body.
      */
     @GetMapping("")
     public ResponseEntity<List<VideoDTO>> getAllVideos(@org.springdoc.core.annotations.ParameterObject Pageable pageable) {
@@ -152,9 +229,6 @@ public class VideoResource {
 
     /**
      * {@code GET  /videos/:id} : get the "id" video.
-     *
-     * @param id the id of the videoDTO to retrieve.
-     * @return the {@link ResponseEntity} with status {@code 200 (OK)} and with body the videoDTO, or with status {@code 404 (Not Found)}.
      */
     @GetMapping("/{id}")
     public ResponseEntity<VideoDTO> getVideo(@PathVariable("id") Long id) {
@@ -164,27 +238,91 @@ public class VideoResource {
     }
 
     /**
+     * {@code GET  /videos/:id/url} : Get the download URL for a video.
+     */
+    @GetMapping("/{id}/url")
+    @io.swagger.v3.oas.annotations.Operation(summary = "获取视频下载链接", description = "获取视频的预签名下载 URL（有效期 7 天）")
+    public ResponseEntity<java.util.Map<String, String>> getVideoUrl(@PathVariable("id") Long id) {
+        LOG.debug("REST request to get Video URL : {}", id);
+        try {
+            Optional<VideoDTO> videoDTO = videoService.findOne(id);
+            if (videoDTO.isEmpty()) {
+                throw new BadRequestAlertException("Video not found", ENTITY_NAME, "idnotfound");
+            }
+            String url = r2StorageService.getFileUrl(videoDTO.get().getFilePath());
+            java.util.Map<String, String> response = new java.util.HashMap<>();
+            response.put("url", url);
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            LOG.error("Error getting video URL", e);
+            throw new BadRequestAlertException("Failed to get video URL: " + e.getMessage(), ENTITY_NAME, "urlfailed");
+        }
+    }
+
+    /**
+     * {@code POST  /videos/:id/transcribe} : Extract subtitles from a video.
+     */
+    @PostMapping("/{id}/transcribe")
+    @io.swagger.v3.oas.annotations.Operation(
+        summary = "提取视频字幕",
+        description = "从已上传的视频中提取字幕（手动触发，一般上传时会自动提取）"
+    )
+    public ResponseEntity<java.util.Map<String, String>> transcribeVideo(@PathVariable("id") Long id) {
+        LOG.debug("REST request to transcribe Video : {}", id);
+        try {
+            Optional<VideoDTO> videoDTO = videoService.findOne(id);
+            if (videoDTO.isEmpty()) {
+                throw new BadRequestAlertException("Video not found", ENTITY_NAME, "idnotfound");
+            }
+
+            String filePath = videoDTO.get().getFilePath();
+            byte[] videoData = r2StorageService.downloadFile(filePath);
+
+            LOG.info("开始提取音频...");
+            byte[] audioData = videoToAudioService.extractAudio(videoData, videoDTO.get().getFileName());
+            LOG.info("音频提取完成，大小: {} MB", String.format("%.2f", audioData.length / 1024.0 / 1024.0));
+
+            String transcription = sttService.transcribeAudio(audioData, "audio.mp3");
+
+            com.mycompany.myapp.service.dto.SubtitleDTO subtitleDTO = new com.mycompany.myapp.service.dto.SubtitleDTO();
+            subtitleDTO.setContent(transcription);
+            subtitleDTO.setVideo(videoDTO.get());
+            subtitleService.save(subtitleDTO);
+
+            java.util.Map<String, String> response = new java.util.HashMap<>();
+            response.put("text", transcription);
+            response.put("originalSize", String.format("%.2f MB", videoData.length / 1024.0 / 1024.0));
+            response.put("audioSize", String.format("%.2f MB", audioData.length / 1024.0 / 1024.0));
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            LOG.error("Error transcribing video", e);
+            throw new BadRequestAlertException("Failed to transcribe video: " + e.getMessage(), ENTITY_NAME, "transcribefailed");
+        }
+    }
+
+    /**
      * {@code DELETE  /videos/:id} : delete the "id" video.
-     *
-     * @param id the id of the videoDTO to delete.
-     * @return the {@link ResponseEntity} with status {@code 204 (NO_CONTENT)}.
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteVideo(@PathVariable("id") Long id) {
         LOG.debug("REST request to delete Video : {}", id);
-        videoService.delete(id);
-        return ResponseEntity.noContent()
-            .headers(HeaderUtil.createEntityDeletionAlert(applicationName, true, ENTITY_NAME, id.toString()))
-            .build();
+        try {
+            Optional<VideoDTO> videoDTO = videoService.findOne(id);
+            if (videoDTO.isPresent() && videoDTO.get().getFilePath() != null) {
+                r2StorageService.deleteFile(videoDTO.get().getFilePath());
+            }
+            videoService.delete(id);
+            return ResponseEntity.noContent()
+                .headers(HeaderUtil.createEntityDeletionAlert(applicationName, true, ENTITY_NAME, id.toString()))
+                .build();
+        } catch (Exception e) {
+            LOG.error("Error deleting video", e);
+            throw new BadRequestAlertException("Failed to delete video: " + e.getMessage(), ENTITY_NAME, "deletefailed");
+        }
     }
 
     /**
-     * {@code SEARCH  /videos/_search?query=:query} : search for the video corresponding
-     * to the query.
-     *
-     * @param query the query of the video search.
-     * @param pageable the pagination information.
-     * @return the result of the search.
+     * {@code SEARCH  /videos/_search?query=:query} : search for the video corresponding to the query.
      */
     @GetMapping("/_search")
     public ResponseEntity<List<VideoDTO>> searchVideos(
@@ -198,6 +336,282 @@ public class VideoResource {
             return ResponseEntity.ok().headers(headers).body(page.getContent());
         } catch (RuntimeException e) {
             throw ElasticsearchExceptionMapper.mapException(e);
+        }
+    }
+
+    /**
+     * {@code POST  /videos/:id/ai-explain} : Generate AI explanation for a video.
+     */
+    @PostMapping("/{id}/ai-explain")
+    @io.swagger.v3.oas.annotations.Operation(
+        summary = "AI 讲解视频",
+        description = "根据视频字幕和提示词，生成 AI 讲解帮助用户理解课程内容"
+    )
+    public ResponseEntity<AiExplainResponse> generateAiExplanation(
+        @PathVariable("id") Long id,
+        @Valid @RequestBody AiExplainRequest request
+    ) {
+        LOG.info("REST request to generate AI explanation for Video : {}", id);
+
+        Optional<VideoDTO> videoDTO = videoService.findOne(id);
+        if (videoDTO.isEmpty()) {
+            throw new BadRequestAlertException("视频不存在", ENTITY_NAME, "idnotfound");
+        }
+
+        VideoDTO video = videoDTO.get();
+
+        String subtitleContent = subtitleService.getSubtitleContentByVideoId(id);
+        if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
+            throw new BadRequestAlertException("该视频字幕未生成，请等待字幕提取完成", ENTITY_NAME, "subtitlenotfound");
+        }
+
+        try {
+            String userPrompt = request.getPrompt() != null && !request.getPrompt().trim().isEmpty()
+                ? request.getPrompt()
+                : "请帮我讲解这个视频的内容";
+
+            // 判断是否是"更新讲稿"请求（包含问答相关关键词）
+            boolean isUpdateFromQA = userPrompt.contains("问答") || userPrompt.contains("更新讲稿") || userPrompt.contains("补充");
+
+            String systemPrompt;
+            com.mycompany.myapp.domain.enumeration.LectureSourceType sourceType;
+            String relatedQaIds = null;
+
+            if (isUpdateFromQA) {
+                // 更新讲稿模式：获取现有讲稿和问答历史
+                systemPrompt = buildUpdateLecturePrompt(video, subtitleContent, id);
+                sourceType = com.mycompany.myapp.domain.enumeration.LectureSourceType.QA_UPDATE;
+                // 获取问答ID列表
+                relatedQaIds = getRecentQaIds(id);
+            } else {
+                // 首次生成模式
+                systemPrompt = buildNewLecturePrompt(video, subtitleContent);
+                sourceType = com.mycompany.myapp.domain.enumeration.LectureSourceType.SUBTITLE;
+            }
+
+            LOG.info("调用 AI 生成讲解，模式: {}, 提示词: {}", isUpdateFromQA ? "更新" : "首次生成", userPrompt);
+            String aiExplanation = openAIService.chat(userPrompt, systemPrompt);
+
+            com.mycompany.myapp.service.dto.LectureDTO savedLecture = lectureService.createLecture(
+                id,
+                aiExplanation,
+                sourceType,
+                relatedQaIds
+            );
+            LOG.info("讲稿已保存，版本: {}, ID: {}", savedLecture.getVersion(), savedLecture.getId());
+
+            AiExplainResponse response = new AiExplainResponse();
+            response.setVideoId(id);
+            response.setVideoTitle(video.getTitle());
+            response.setPrompt(userPrompt);
+            response.setExplanation(aiExplanation);
+            response.setLectureId(savedLecture.getId());
+            response.setLectureVersion(savedLecture.getVersion());
+
+            LOG.info("AI 讲解生成完成，视频 ID: {}", id);
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            LOG.error("AI 讲解生成失败，视频 ID: {}", id, e);
+            throw new BadRequestAlertException("AI 讲解生成失败: " + e.getMessage(), ENTITY_NAME, "aiexplainfailed");
+        }
+    }
+
+    /**
+     * 构建首次生成讲稿的提示词
+     */
+    private String buildNewLecturePrompt(VideoDTO video, String subtitleContent) {
+        return (
+            "你是一位超级耐心的老师，正在给零基础学生讲这节课。\n\n" +
+            "【任务】\n" +
+            "把这节课内容整理成学生能直接看懂的讲义。\n\n" +
+            "【严格按以下模板输出】\n\n" +
+            "## 一、本节课主题\n" +
+            "（一句话概括）\n\n" +
+            "## 二、为什么学这个？\n" +
+            "（2-3句话说明学习价值）\n\n" +
+            "## 三、核心概念\n\n" +
+            "### 3.1 概念名称\n\n" +
+            "**【问题】**\n" +
+            "你是不是在想：...\n\n" +
+            "**【讲解】**\n" +
+            "- 一句话定义\n" +
+            "- 生活中的比喻\n" +
+            "- 代码示例（如果适用）\n\n" +
+            "**【举例】**\n" +
+            "```java\n" +
+            "// 代码示例\n" +
+            "```\n" +
+            "运行结果：...\n\n" +
+            "**【注意】**\n" +
+            "常见误区或注意事项\n\n" +
+            "【重点】【难点】（如果是重点或难点请标注）\n\n" +
+            "---\n\n" +
+            "### 3.2 下一个概念\n" +
+            "（继续用 问题-讲解-举例-注意 的结构）\n\n" +
+            "## 四、课堂小测\n\n" +
+            "**Q1:** [问题]\n\n" +
+            "**A:** [答案]\n\n" +
+            "---\n\n" +
+            "**Q2:** [问题]\n\n" +
+            "**A:** [答案]\n\n" +
+            "---\n\n" +
+            "（注意：每个问题和答案之间必须空一行，每组QA之间用 --- 分隔）\n\n" +
+            "## 五、学习建议\n" +
+            "（2-3条实用建议）\n\n" +
+            "---\n\n" +
+            "【视频标题】" +
+            video.getTitle() +
+            "\n\n" +
+            "【视频字幕内容】\n" +
+            subtitleContent
+        );
+    }
+
+    /**
+     * 构建更新讲稿的提示词（包含问答历史和现有讲稿）
+     */
+    private String buildUpdateLecturePrompt(VideoDTO video, String subtitleContent, Long videoId) {
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("你是一位超级耐心的老师，正在根据学生的问答反馈来优化讲稿。\n\n");
+
+        // 获取现有讲稿
+        var existingLecture = lectureService.getLatestLecture(videoId);
+        if (existingLecture.isPresent()) {
+            prompt.append("【现有讲稿内容】\n");
+            prompt.append(existingLecture.get().getContent());
+            prompt.append("\n\n");
+        }
+
+        // 获取问答历史
+        var qaHistory = getQAHistory(videoId);
+        if (!qaHistory.isEmpty()) {
+            prompt.append("【学生问答记录】\n");
+            prompt.append("以下是学生在学习过程中提出的问题和AI的回答：\n\n");
+            prompt.append(qaHistory);
+            prompt.append("\n\n");
+        }
+
+        prompt.append("【任务】\n");
+        prompt.append("请根据学生的问答记录，优化和补充讲稿内容：\n");
+        prompt.append("1. 针对学生提问较多的知识点，增加更详细的解释\n");
+        prompt.append("2. 补充学生可能遗漏或不理解的内容\n");
+        prompt.append("3. 保持原有讲稿的结构和格式\n");
+        prompt.append("4. 在相关位置标注【新增】或【补充】\n\n");
+
+        prompt.append("【输出格式要求】\n");
+        prompt.append("保持与原讲稿相同的结构：\n");
+        prompt.append("- 本节课主题\n");
+        prompt.append("- 为什么学这个\n");
+        prompt.append("- 核心概念（问题-讲解-举例-注意）\n");
+        prompt.append("- 课堂小测\n");
+        prompt.append("- 学习建议\n\n");
+
+        prompt.append("【视频标题】").append(video.getTitle()).append("\n\n");
+        prompt.append("【视频字幕内容】\n").append(subtitleContent);
+
+        return prompt.toString();
+    }
+
+    /**
+     * 获取视频的问答历史
+     */
+    private String getQAHistory(Long videoId) {
+        StringBuilder history = new StringBuilder();
+        var qaList = videoQARepository.findByVideoId(videoId, org.springframework.data.domain.PageRequest.of(0, 10));
+        int index = 1;
+        for (var qa : qaList.getContent()) {
+            history.append("**问题").append(index).append(":** ").append(qa.getUserQuestion()).append("\n");
+            history.append("**回答:** ").append(qa.getAiAnswer()).append("\n\n");
+            index++;
+        }
+        return history.toString();
+    }
+
+    /**
+     * 获取最近的问答ID列表
+     */
+    private String getRecentQaIds(Long videoId) {
+        var qaList = videoQARepository.findByVideoId(videoId, org.springframework.data.domain.PageRequest.of(0, 10));
+        return qaList.getContent().stream().map(qa -> qa.getId().toString()).reduce((a, b) -> a + "," + b).orElse(null);
+    }
+
+    /**
+     * AI 讲解请求
+     */
+    @io.swagger.v3.oas.annotations.media.Schema(description = "AI 讲解请求")
+    public static class AiExplainRequest {
+
+        @io.swagger.v3.oas.annotations.media.Schema(description = "AI 讲解提示词", example = "请帮我讲解这个视频中关于并发编程的内容")
+        private String prompt;
+
+        public String getPrompt() {
+            return prompt;
+        }
+
+        public void setPrompt(String prompt) {
+            this.prompt = prompt;
+        }
+    }
+
+    /**
+     * AI 讲解响应
+     */
+    @io.swagger.v3.oas.annotations.media.Schema(description = "AI 讲解响应")
+    public static class AiExplainResponse {
+
+        private Long videoId;
+        private String videoTitle;
+        private String prompt;
+        private String explanation;
+        private Long lectureId;
+        private Integer lectureVersion;
+
+        public Long getVideoId() {
+            return videoId;
+        }
+
+        public void setVideoId(Long videoId) {
+            this.videoId = videoId;
+        }
+
+        public String getVideoTitle() {
+            return videoTitle;
+        }
+
+        public void setVideoTitle(String videoTitle) {
+            this.videoTitle = videoTitle;
+        }
+
+        public String getPrompt() {
+            return prompt;
+        }
+
+        public void setPrompt(String prompt) {
+            this.prompt = prompt;
+        }
+
+        public String getExplanation() {
+            return explanation;
+        }
+
+        public void setExplanation(String explanation) {
+            this.explanation = explanation;
+        }
+
+        public Long getLectureId() {
+            return lectureId;
+        }
+
+        public void setLectureId(Long lectureId) {
+            this.lectureId = lectureId;
+        }
+
+        public Integer getLectureVersion() {
+            return lectureVersion;
+        }
+
+        public void setLectureVersion(Integer lectureVersion) {
+            this.lectureVersion = lectureVersion;
         }
     }
 }

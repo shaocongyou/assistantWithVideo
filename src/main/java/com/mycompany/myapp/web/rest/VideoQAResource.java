@@ -2,6 +2,7 @@ package com.mycompany.myapp.web.rest;
 
 import com.mycompany.myapp.repository.VideoQARepository;
 import com.mycompany.myapp.service.VideoQAService;
+import com.mycompany.myapp.service.dto.AskQuestionRequest;
 import com.mycompany.myapp.service.dto.VideoQADTO;
 import com.mycompany.myapp.web.rest.errors.BadRequestAlertException;
 import com.mycompany.myapp.web.rest.errors.ElasticsearchExceptionMapper;
@@ -46,6 +47,24 @@ public class VideoQAResource {
     public VideoQAResource(VideoQAService videoQAService, VideoQARepository videoQARepository) {
         this.videoQAService = videoQAService;
         this.videoQARepository = videoQARepository;
+    }
+
+    /**
+     * {@code POST  /video-qas/ask} : 用户针对视频提问，AI 回答并保存
+     *
+     * @param request 包含 videoId 和 userQuestion
+     * @return 保存后的 VideoQADTO（包含 AI 回答）
+     * @throws URISyntaxException if the Location URI syntax is incorrect.
+     */
+    @PostMapping("/ask")
+    public ResponseEntity<VideoQADTO> askQuestion(@Valid @RequestBody AskQuestionRequest request) throws URISyntaxException {
+        LOG.debug("REST request to ask question: {}", request);
+
+        VideoQADTO result = videoQAService.askQuestion(request);
+
+        return ResponseEntity.created(new URI("/api/video-qas/" + result.getId()))
+            .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, ENTITY_NAME, result.getId().toString()))
+            .body(result);
     }
 
     /**
@@ -140,12 +159,21 @@ public class VideoQAResource {
      * {@code GET  /video-qas} : get all the videoQAS.
      *
      * @param pageable the pagination information.
+     * @param videoId optional video id to filter by.
      * @return the {@link ResponseEntity} with status {@code 200 (OK)} and the list of videoQAS in body.
      */
     @GetMapping("")
-    public ResponseEntity<List<VideoQADTO>> getAllVideoQAS(@org.springdoc.core.annotations.ParameterObject Pageable pageable) {
-        LOG.debug("REST request to get a page of VideoQAS");
-        Page<VideoQADTO> page = videoQAService.findAll(pageable);
+    public ResponseEntity<List<VideoQADTO>> getAllVideoQAS(
+        @org.springdoc.core.annotations.ParameterObject Pageable pageable,
+        @RequestParam(value = "video.id", required = false) Long videoId
+    ) {
+        LOG.debug("REST request to get a page of VideoQAS, videoId: {}", videoId);
+        Page<VideoQADTO> page;
+        if (videoId != null) {
+            page = videoQAService.findByVideoId(videoId, pageable);
+        } else {
+            page = videoQAService.findAll(pageable);
+        }
         HttpHeaders headers = PaginationUtil.generatePaginationHttpHeaders(ServletUriComponentsBuilder.fromCurrentRequest(), page);
         return ResponseEntity.ok().headers(headers).body(page.getContent());
     }
