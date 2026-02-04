@@ -18,6 +18,11 @@ const Admin = Loadable({
   loader: () => import(/* webpackChunkName: "administration" */ 'app/modules/administration'),
   loading: () => loading,
 });
+
+const Learning = Loadable({
+  loader: () => import(/* webpackChunkName: "learning" */ 'app/modules/learning'),
+  loading: () => loading,
+});
 const AppRoutes = () => {
   return (
     <div className="view-routes">
@@ -33,6 +38,14 @@ const AppRoutes = () => {
           }
         />
         <Route path="sign-in" element={<LoginRedirect />} />
+        <Route
+          path="learning"
+          element={
+            <PrivateRoute hasAnyAuthorities={[AUTHORITIES.USER]}>
+              <Learning />
+            </PrivateRoute>
+          }
+        />
         <Route
           path="assistantwithvideo/*"
           element={

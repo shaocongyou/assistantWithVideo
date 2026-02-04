@@ -7,10 +7,13 @@ const apiVersion = '0.0.1';
 const sharedDefaults = { singleton: true, strictVersion: true, requiredVersion: apiVersion };
 const shareMappings = (...mappings) => Object.fromEntries(mappings.map(map => [map, { ...sharedDefaults, version: apiVersion }]));
 
+// 不需要共享的依赖（学习页面专用，不与 Gateway 共享）
+const nonSharedDependencies = ['react-markdown', 'react-icons'];
+
 const shareDependencies = ({ skipList = [] } = {}) =>
   Object.fromEntries(
     Object.entries(packageJson.dependencies)
-      .filter(([dependency]) => !skipList.includes(dependency))
+      .filter(([dependency]) => !skipList.includes(dependency) && !nonSharedDependencies.includes(dependency))
       .map(([dependency, version]) => [dependency, { ...sharedDefaults, version, requiredVersion: version }]),
   );
 
@@ -32,6 +35,7 @@ module.exports = () => {
         exposes: {
           './entities-menu': './src/main/webapp/app/entities/menu',
           './entities-routes': './src/main/webapp/app/entities/routes',
+          './learning-routes': './src/main/webapp/app/modules/learning',
         },
         shared: {
           ...shareDependencies(),
