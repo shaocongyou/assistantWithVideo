@@ -1,8 +1,14 @@
 package com.mycompany.myapp.web.rest;
 
 import com.mycompany.myapp.repository.FileNodeRepository;
+import com.mycompany.myapp.security.SecurityUtils;
 import com.mycompany.myapp.service.FileNodeService;
+import com.mycompany.myapp.service.dto.CreateFileRequest;
+import com.mycompany.myapp.service.dto.CreateFolderRequest;
 import com.mycompany.myapp.service.dto.FileNodeDTO;
+import com.mycompany.myapp.service.dto.FileNodeTreeDTO;
+import com.mycompany.myapp.service.dto.MoveRequest;
+import com.mycompany.myapp.service.dto.RenameRequest;
 import com.mycompany.myapp.web.rest.errors.BadRequestAlertException;
 import com.mycompany.myapp.web.rest.errors.ElasticsearchExceptionMapper;
 import jakarta.validation.Valid;
@@ -199,5 +205,102 @@ public class FileNodeResource {
         } catch (RuntimeException e) {
             throw ElasticsearchExceptionMapper.mapException(e);
         }
+    }
+
+    // ==================== 文件树业务 API ====================
+
+    /**
+     * {@code GET  /file-nodes/tree} : 获取当前用户的完整文件树
+     */
+    @GetMapping("/tree")
+    public ResponseEntity<List<FileNodeTreeDTO>> getUserFileTree() {
+        LOG.debug("REST request to get user file tree");
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        List<FileNodeTreeDTO> tree = fileNodeService.getUserFileTree(currentUser);
+        return ResponseEntity.ok(tree);
+    }
+
+    /**
+     * {@code GET  /file-nodes/children} : 获取指定文件夹的子节点
+     * @param parentId 父节点ID，null 表示根目录
+     */
+    @GetMapping("/children")
+    public ResponseEntity<List<FileNodeDTO>> getChildren(@RequestParam(required = false) Long parentId) {
+        LOG.debug("REST request to get children of parent {}", parentId);
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        List<FileNodeDTO> children = fileNodeService.getChildren(parentId, currentUser);
+        return ResponseEntity.ok(children);
+    }
+
+    /**
+     * {@code POST  /file-nodes/folder} : 创建文件夹
+     */
+    @PostMapping("/folder")
+    public ResponseEntity<FileNodeDTO> createFolder(@Valid @RequestBody CreateFolderRequest request) throws URISyntaxException {
+        LOG.debug("REST request to create folder : {}", request.getName());
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        FileNodeDTO result = fileNodeService.createFolder(request.getName(), request.getParentId(), currentUser);
+        return ResponseEntity.created(new URI("/api/file-nodes/" + result.getId()))
+            .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, ENTITY_NAME, result.getId().toString()))
+            .body(result);
+    }
+
+    /**
+     * {@code POST  /file-nodes/file} : 创建文件节点（关联视频）
+     */
+    @PostMapping("/file")
+    public ResponseEntity<FileNodeDTO> createFile(@Valid @RequestBody CreateFileRequest request) throws URISyntaxException {
+        LOG.debug("REST request to create file : {}", request.getName());
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        FileNodeDTO result = fileNodeService.createFile(request.getName(), request.getParentId(), request.getVideoId(), currentUser);
+        return ResponseEntity.created(new URI("/api/file-nodes/" + result.getId()))
+            .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, ENTITY_NAME, result.getId().toString()))
+            .body(result);
+    }
+
+    /**
+     * {@code PUT  /file-nodes/:id/rename} : 重命名节点
+     */
+    @PutMapping("/{id}/rename")
+    public ResponseEntity<FileNodeDTO> renameNode(@PathVariable("id") Long id, @Valid @RequestBody RenameRequest request) {
+        LOG.debug("REST request to rename FileNode {} to {}", id, request.getNewName());
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        FileNodeDTO result = fileNodeService.rename(id, request.getNewName(), currentUser);
+        return ResponseEntity.ok()
+            .headers(HeaderUtil.createEntityUpdateAlert(applicationName, true, ENTITY_NAME, id.toString()))
+            .body(result);
+    }
+
+    /**
+     * {@code PUT  /file-nodes/:id/move} : 移动节点
+     */
+    @PutMapping("/{id}/move")
+    public ResponseEntity<FileNodeDTO> moveNode(@PathVariable("id") Long id, @Valid @RequestBody MoveRequest request) {
+        LOG.debug("REST request to move FileNode {} to parent {}", id, request.getNewParentId());
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        FileNodeDTO result = fileNodeService.move(id, request.getNewParentId(), currentUser);
+        return ResponseEntity.ok()
+            .headers(HeaderUtil.createEntityUpdateAlert(applicationName, true, ENTITY_NAME, id.toString()))
+            .body(result);
+    }
+
+    /**
+     * {@code DELETE  /file-nodes/:id/recursive} : 递归删除节点（文件夹会删除所有子节点）
+     */
+    @DeleteMapping("/{id}/recursive")
+    public ResponseEntity<Void> deleteNodeRecursive(@PathVariable("id") Long id) {
+        LOG.debug("REST request to delete FileNode recursively : {}", id);
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        fileNodeService.deleteNode(id, currentUser);
+        return ResponseEntity.noContent()
+            .headers(HeaderUtil.createEntityDeletionAlert(applicationName, true, ENTITY_NAME, id.toString()))
+            .build();
     }
 }
