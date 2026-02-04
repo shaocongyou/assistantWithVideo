@@ -1,0 +1,51 @@
+.upload-progress {
+  padding: 0.5rem;
+  background: #f8f9fa;
+  border-radius: 4px;
+  margin-top: 0.5rem;
+
+  .upload-progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.25rem;
+
+    .file-name {
+      font-size: 0.85rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 150px;
+    }
+
+    .status-icon {
+      font-size: 0.9rem;
+    }
+  }
+
+  .upload-progress-bar {
+    height: 6px;
+  }
+
+  .upload-progress-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 0.25rem;
+
+    .progress-text {
+      font-size: 0.75rem;
+      color: #6c757d;
+    }
+
+    .retry-btn,
+    .cancel-btn {
+      font-size: 0.75rem;
+      padding: 0;
+    }
+
+    .cancel-btn {
+      color: #6c757d;
+    }
+  }
+}

@@ -1,0 +1,163 @@
+.learning-page {
+  display: flex;
+  height: calc(100vh - 60px);
+  min-height: 500px;
+  position: relative;
+  background-color: var(--color-bg-tertiary, #0f172a);
+  margin: 0;
+  width: 100%;
+  overflow: hidden;
+  gap: 1px;
+
+  &__file-tree {
+    width: 280px;
+    min-width: 240px;
+    max-width: 320px;
+    height: 100%;
+    background-color: var(--color-bg-secondary, #1e293b);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 2px 0 8px var(--shadow-md, rgba(0, 0, 0, 0.4));
+  }
+
+  &__file-tree-toggle {
+    position: absolute;
+    left: 280px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 20px;
+    height: 40px;
+    background-color: var(--color-bg-secondary, #1e293b);
+    color: var(--color-text-muted, #94a3b8);
+    border: 1px solid var(--color-border, #334155);
+    border-left: none;
+    border-radius: 0 6px 6px 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    transition: all 200ms ease;
+
+    &:hover {
+      background-color: var(--color-primary-50, #134e4a);
+      color: var(--color-primary, #2dd4bf);
+    }
+
+    &--collapsed {
+      left: 0;
+      border-left: 1px solid var(--color-border, #334155);
+    }
+  }
+
+  &__lecture-panel {
+    flex: 1;
+    min-width: 400px;
+    height: 100%;
+    background-color: var(--color-bg-secondary, #1e293b);
+    overflow: hidden;
+  }
+
+  &__qa-panel {
+    width: 340px;
+    min-width: 300px;
+    max-width: 400px;
+    height: 100%;
+    background-color: var(--color-bg-secondary, #1e293b);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: -2px 0 8px var(--shadow-md, rgba(0, 0, 0, 0.4));
+  }
+
+  &__qa-toggle {
+    position: absolute;
+    right: 340px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 20px;
+    height: 40px;
+    background-color: var(--color-bg-secondary, #1e293b);
+    color: var(--color-text-muted, #94a3b8);
+    border: 1px solid var(--color-border, #334155);
+    border-right: none;
+    border-radius: 6px 0 0 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    transition: all 200ms ease;
+
+    &:hover {
+      background-color: var(--color-primary-50, #134e4a);
+      color: var(--color-primary, #2dd4bf);
+    }
+
+    &--collapsed {
+      right: 0;
+      border-right: 1px solid var(--color-border, #334155);
+    }
+  }
+
+  @media (max-width: 1200px) {
+    &__qa-panel {
+      position: absolute;
+      right: 0;
+      top: 0;
+      height: 100%;
+      box-shadow: -4px 0 12px rgba(0, 0, 0, 0.4);
+    }
+
+    &__qa-toggle {
+      right: 340px;
+
+      &--collapsed {
+        right: 0;
+      }
+    }
+  }
+
+  @media (max-width: 768px) {
+    flex-direction: column;
+
+    &__file-tree {
+      width: 100%;
+      min-width: 100%;
+      height: 200px;
+      border-bottom: 1px solid var(--color-border, #334155);
+    }
+
+    &__file-tree-toggle {
+      display: none;
+    }
+
+    &__lecture-panel {
+      flex: 1;
+      min-width: 100%;
+    }
+
+    &__qa-panel {
+      width: 100%;
+      min-width: 100%;
+      height: 300px;
+      position: relative;
+      border-top: 1px solid var(--color-border, #334155);
+    }
+
+    &__qa-toggle {
+      display: none;
+    }
+  }
+
+  @media (max-width: 375px) {
+    &__file-tree {
+      height: 160px;
+    }
+
+    &__qa-panel {
+      height: 250px;
+    }
+  }
+}

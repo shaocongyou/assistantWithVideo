@@ -1,0 +1,201 @@
+import './QAPanel.scss';
+
+import React, { useEffect, useState, useRef } from 'react';
+import {
+  HiChatBubbleLeftRight,
+  HiArrowPath,
+  HiPaperAirplane,
+  HiSparkles,
+  HiExclamationCircle,
+  HiChatBubbleOvalLeft,
+  HiCheckCircle,
+} from 'react-icons/hi2';
+import { getQAsByVideoId, askQuestion, VideoQADTO } from '../../api/learningApi';
+import QAMessage from './QAMessage';
+
+interface QAPanelProps {
+  videoId: number | null;
+  onUpdateLecture: (prompt: string) => Promise<void>;
+  isUpdatingLecture?: boolean;
+}
+
+const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingLecture = false }) => {
+  const [qaHistory, setQaHistory] = useState<VideoQADTO[]>([]);
+  const [inputValue, setInputValue] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [updateSuccess, setUpdateSuccess] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (videoId) {
+      loadQAHistory(videoId);
+    } else {
+      setQaHistory([]);
+    }
+  }, [videoId]);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [qaHistory]);
+
+  useEffect(() => {
+    if (updateSuccess) {
+      const timer = setTimeout(() => setUpdateSuccess(false), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [updateSuccess]);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const loadQAHistory = async (id: number) => {
+    setIsLoading(true);
+    try {
+      const data = await getQAsByVideoId(id);
+      setQaHistory(data);
+    } catch (err) {
+      console.error('Failed to load QA history:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!videoId || !inputValue.trim() || isAsking) return;
+
+    const question = inputValue.trim();
+    setInputValue('');
+    setIsAsking(true);
+    setError(null);
+
+    try {
+      const result = await askQuestion(videoId, question);
+      setQaHistory(prev => [...prev, result]);
+    } catch (err) {
+      setError('提问失败，请重试');
+      setInputValue(question);
+      console.error('Failed to ask question:', err);
+    } finally {
+      setIsAsking(false);
+    }
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
+  const handleUpdateLecture = async () => {
+    if (qaHistory.length === 0 || isUpdatingLecture) return;
+    const prompt = '请结合我刚才的问答内容，更新讲稿，补充新的知识点';
+    try {
+      await onUpdateLecture(prompt);
+      setUpdateSuccess(true);
+    } catch (err) {
+      setError('更新讲稿失败，请重试');
+    }
+  };
+
+  return (
+    <div className="qa-panel">
+      <div className="qa-panel__header">
+        <span className="qa-panel__header-title">
+          <HiChatBubbleLeftRight size={18} />
+          AI 学习助手
+        </span>
+        {qaHistory.length > 0 && (
+          <button
+            className={`qa-panel__update-btn ${isUpdatingLecture ? 'qa-panel__update-btn--loading' : ''}`}
+            onClick={handleUpdateLecture}
+            disabled={isUpdatingLecture}
+          >
+            {isUpdatingLecture ? (
+              <>
+                <HiArrowPath size={14} className="qa-panel__spin" />
+                更新中...
+              </>
+            ) : (
+              <>
+                <HiArrowPath size={14} />
+                更新讲稿
+              </>
+            )}
+          </button>
+        )}
+      </div>
+
+      {updateSuccess && (
+        <div className="qa-panel__success-toast">
+          <HiCheckCircle size={16} />
+          讲稿已更新！
+        </div>
+      )}
+
+      <div className="qa-panel__messages">
+        {!videoId ? (
+          <p className="qa-panel__placeholder">
+            <HiChatBubbleOvalLeft size={32} />
+            选择视频后可以开始提问
+          </p>
+        ) : isLoading ? (
+          <p className="qa-panel__placeholder">
+            <HiSparkles size={32} />
+            加载中...
+          </p>
+        ) : qaHistory.length === 0 ? (
+          <p className="qa-panel__placeholder">
+            <HiChatBubbleOvalLeft size={32} />
+            暂无问答记录，开始提问吧！
+          </p>
+        ) : (
+          <>
+            {qaHistory.map(qa => (
+              <React.Fragment key={qa.id}>
+                <QAMessage type="user" content={qa.userQuestion} />
+                <QAMessage type="ai" content={qa.aiAnswer} />
+              </React.Fragment>
+            ))}
+          </>
+        )}
+
+        {isAsking && (
+          <div className="qa-panel__loading">
+            <HiSparkles size={18} />
+            <span>AI 正在思考...</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="qa-panel__error">
+            <HiExclamationCircle size={16} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="qa-panel__input">
+        <input
+          type="text"
+          placeholder="输入你的问题..."
+          value={inputValue}
+          onChange={e => setInputValue(e.target.value)}
+          onKeyPress={handleKeyPress}
+          disabled={!videoId || isAsking}
+        />
+        <button onClick={handleSubmit} disabled={!videoId || isAsking || !inputValue.trim()}>
+          <HiPaperAirplane size={16} />
+          {isAsking ? '...' : '发送'}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default QAPanel;
