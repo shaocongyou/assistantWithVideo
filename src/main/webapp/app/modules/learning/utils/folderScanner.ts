@@ -65,7 +65,7 @@ export async function scanFromDataTransfer(items: DataTransferItemList): Promise
  * 从 input[type=file] 扫描文件夹
  * 用于点击选择文件夹
  */
-export async function scanFromFileList(fileList: FileList, rootFolderName: string): Promise<ScanResult> {
+export function scanFromFileList(fileList: FileList, rootFolderName: string): ScanResult {
   const files: ScannedFile[] = [];
   let totalSize = 0;
 
@@ -222,7 +222,8 @@ export function buildFolderStructure(files: ScannedFile[]): FolderNode[] {
         currentLevel.set(folderName, newNode);
       }
 
-      const node = currentLevel.get(folderName)!;
+      const node = currentLevel.get(folderName);
+      if (!node) continue;
 
       // 如果是最后一个文件夹，添加文件
       if (folderName === file.parentFolders[file.parentFolders.length - 1]) {

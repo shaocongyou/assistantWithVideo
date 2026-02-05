@@ -182,7 +182,10 @@ export function detectInternalDuplicates(scannedFiles: ScannedFile[]): Map<strin
     if (!nameMap.has(name)) {
       nameMap.set(name, []);
     }
-    nameMap.get(name)!.push(file);
+    const arr = nameMap.get(name);
+    if (arr) {
+      arr.push(file);
+    }
   }
 
   // 只返回有重复的

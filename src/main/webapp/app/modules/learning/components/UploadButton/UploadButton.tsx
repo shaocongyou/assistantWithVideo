@@ -88,7 +88,7 @@ export const UploadButton: React.FC<UploadButtonProps> = ({ targetFolderId, targ
 
     try {
       // 扫描文件夹
-      const result = await scanFromFileList(files, rootFolderName);
+      const result = scanFromFileList(files, rootFolderName);
 
       if (result.files.length === 0) {
         setError('文件夹中没有视频文件');
@@ -308,9 +308,7 @@ export const UploadButton: React.FC<UploadButtonProps> = ({ targetFolderId, targ
         type="file"
         ref={folderInputRef}
         onChange={handleFolderSelect}
-        // @ts-ignore - webkitdirectory 是非标准属性
-        webkitdirectory=""
-        directory=""
+        {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         multiple
         style={{ display: 'none' }}
       />
