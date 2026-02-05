@@ -80,12 +80,12 @@ export function scanFromFileList(fileList: FileList, rootFolderName: string): Sc
     const relativePath = (file as any).webkitRelativePath || file.name;
     const pathParts = relativePath.split('/');
 
-    // 移除根文件夹名和文件名，得到中间的文件夹路径
-    const parentFolders = pathParts.slice(1, -1);
+    // 保留完整的文件夹路径（包含根文件夹名），只移除文件名
+    const parentFolders = pathParts.slice(0, -1);
 
     files.push({
       file,
-      relativePath: pathParts.slice(1).join('/'), // 不包含根文件夹名
+      relativePath, // 保留完整路径
       parentFolders,
       name: file.name,
       size: file.size,
