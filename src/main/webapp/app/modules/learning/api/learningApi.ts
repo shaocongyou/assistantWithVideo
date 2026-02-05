@@ -159,3 +159,26 @@ export const createFolder = async (name: string, parentId: number | null): Promi
 export const deleteFileNode = async (nodeId: number): Promise<void> => {
   await axios.delete(`${API_URL}/file-nodes/${nodeId}/recursive`);
 };
+
+// ==================== 批量操作 API ====================
+
+export interface FolderInfo {
+  name: string;
+  parentId: number | null;
+}
+
+export interface BatchCreateFoldersResponse {
+  created: FileNodeTreeDTO[];
+  existing: FileNodeTreeDTO[];
+}
+
+/**
+ * 批量创建文件夹
+ * 用于文件夹上传时一次性创建目录结构
+ */
+export const batchCreateFolders = async (folders: FolderInfo[]): Promise<BatchCreateFoldersResponse> => {
+  const response = await axios.post<BatchCreateFoldersResponse>(`${API_URL}/file-nodes/batch-folders`, {
+    folders,
+  });
+  return response.data;
+};
