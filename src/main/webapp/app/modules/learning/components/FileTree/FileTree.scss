@@ -236,6 +236,12 @@
       }
     }
   }
+
+  &__divider {
+    height: 1px;
+    background-color: var(--color-border-light);
+    margin: var(--space-1) 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

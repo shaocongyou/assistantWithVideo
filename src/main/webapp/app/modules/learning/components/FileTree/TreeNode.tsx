@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { HiFolder, HiFolderOpen, HiVideoCamera, HiTrash, HiChevronRight, HiChevronDown } from 'react-icons/hi2';
+import { HiFolder, HiFolderOpen, HiVideoCamera, HiTrash, HiChevronRight, HiChevronDown, HiDocument, HiArrowUpTray } from 'react-icons/hi2';
 import { FileNodeTreeDTO } from '../../api/learningApi';
 
 interface TreeNodeProps {
@@ -10,6 +10,7 @@ interface TreeNodeProps {
   selectedFolderId?: number | null;
   onFolderSelect?: (folderId: number | null, folderName: string | null) => void;
   onDeleteNode?: (nodeId: number, nodeName: string, isFolder: boolean) => void;
+  onUploadToFolder?: (folderId: number, folderName: string, type: 'file' | 'folder') => void;
 }
 
 const TreeNode: React.FC<TreeNodeProps> = ({
@@ -20,6 +21,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   selectedFolderId,
   onFolderSelect,
   onDeleteNode,
+  onUploadToFolder,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -69,6 +71,20 @@ const TreeNode: React.FC<TreeNodeProps> = ({
     }
   };
 
+  const handleUploadFile = () => {
+    setContextMenu(null);
+    if (onUploadToFolder) {
+      onUploadToFolder(node.id, node.name, 'file');
+    }
+  };
+
+  const handleUploadFolder = () => {
+    setContextMenu(null);
+    if (onUploadToFolder) {
+      onUploadToFolder(node.id, node.name, 'folder');
+    }
+  };
+
   const getIcon = () => {
     if (isFolder) {
       return isExpanded ? <HiFolderOpen size={18} /> : <HiFolder size={18} />;
@@ -95,6 +111,17 @@ const TreeNode: React.FC<TreeNodeProps> = ({
         <>
           <div className="context-menu-overlay" onClick={handleCloseContextMenu} />
           <div className="context-menu" style={{ top: contextMenu.y, left: contextMenu.x }}>
+            {isFolder && (
+              <>
+                <div className="context-menu__item" onClick={handleUploadFile}>
+                  <HiDocument size={16} /> 上传文件
+                </div>
+                <div className="context-menu__item" onClick={handleUploadFolder}>
+                  <HiArrowUpTray size={16} /> 上传文件夹
+                </div>
+                <div className="context-menu__divider" />
+              </>
+            )}
             <div className="context-menu__item context-menu__item--danger" onClick={handleDelete}>
               <HiTrash size={16} /> 删除
             </div>
@@ -118,6 +145,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                 selectedFolderId={selectedFolderId}
                 onFolderSelect={onFolderSelect}
                 onDeleteNode={onDeleteNode}
+                onUploadToFolder={onUploadToFolder}
               />
             </div>
           ))}
