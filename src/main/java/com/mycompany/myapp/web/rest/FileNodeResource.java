@@ -3,6 +3,8 @@ package com.mycompany.myapp.web.rest;
 import com.mycompany.myapp.repository.FileNodeRepository;
 import com.mycompany.myapp.security.SecurityUtils;
 import com.mycompany.myapp.service.FileNodeService;
+import com.mycompany.myapp.service.dto.BatchCreateFoldersRequest;
+import com.mycompany.myapp.service.dto.BatchCreateFoldersResponse;
 import com.mycompany.myapp.service.dto.CreateFileRequest;
 import com.mycompany.myapp.service.dto.CreateFolderRequest;
 import com.mycompany.myapp.service.dto.FileNodeDTO;
@@ -302,5 +304,28 @@ public class FileNodeResource {
         return ResponseEntity.noContent()
             .headers(HeaderUtil.createEntityDeletionAlert(applicationName, true, ENTITY_NAME, id.toString()))
             .build();
+    }
+
+    /**
+     * {@code POST  /file-nodes/batch-folders} : 批量创建文件夹
+     * 用于文件夹上传时一次性创建目录结构
+     */
+    @PostMapping("/batch-folders")
+    public ResponseEntity<BatchCreateFoldersResponse> batchCreateFolders(@Valid @RequestBody BatchCreateFoldersRequest request) {
+        LOG.debug("REST request to batch create {} folders", request.getFolders().size());
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+
+        // 转换 DTO 到 Service 层的数据结构
+        List<FileNodeService.FolderCreateInfo> folderInfos = request
+            .getFolders()
+            .stream()
+            .map(f -> new FileNodeService.FolderCreateInfo(f.getName(), f.getParentId()))
+            .collect(java.util.stream.Collectors.toList());
+
+        FileNodeService.BatchCreateFoldersResult result = fileNodeService.batchCreateFolders(folderInfos, currentUser);
+
+        BatchCreateFoldersResponse response = new BatchCreateFoldersResponse(result.getCreated(), result.getExisting());
+        return ResponseEntity.ok(response);
     }
 }

@@ -438,4 +438,99 @@ public class FileNodeService {
         fileNodeRepository.delete(node);
         fileNodeSearchRepository.deleteFromIndexById(node.getId());
     }
+
+    /**
+     * 批量创建文件夹
+     * @param folders 文件夹列表，每个包含 name 和 parentId
+     * @param userId 用户登录名
+     * @return 创建结果，包含已创建和已存在的文件夹
+     */
+    public BatchCreateFoldersResult batchCreateFolders(List<FolderCreateInfo> folders, String userId) {
+        LOG.debug("Request to batch create {} folders for user {}", folders.size(), userId);
+
+        List<FileNodeDTO> created = new ArrayList<>();
+        List<FileNodeDTO> existing = new ArrayList<>();
+
+        for (FolderCreateInfo info : folders) {
+            // 检查是否已存在同名文件夹
+            Optional<FileNode> existingFolder = findFolderByNameAndParent(info.getName(), info.getParentId(), userId);
+
+            if (existingFolder.isPresent()) {
+                existing.add(fileNodeMapper.toDto(existingFolder.get()));
+            } else {
+                FileNodeDTO newFolder = createFolder(info.getName(), info.getParentId(), userId);
+                created.add(newFolder);
+            }
+        }
+
+        return new BatchCreateFoldersResult(created, existing);
+    }
+
+    /**
+     * 根据名称和父节点查找文件夹
+     */
+    private Optional<FileNode> findFolderByNameAndParent(String name, Long parentId, String userId) {
+        List<FileNode> candidates;
+        if (parentId == null) {
+            candidates = fileNodeRepository.findByParentIsNullAndUserLogin(userId);
+        } else {
+            candidates = fileNodeRepository.findByParentIdAndUserLogin(parentId, userId);
+        }
+
+        return candidates.stream().filter(n -> n.getType() == FileNodeType.FOLDER && n.getName().equalsIgnoreCase(name)).findFirst();
+    }
+
+    /**
+     * 文件夹创建信息
+     */
+    public static class FolderCreateInfo {
+
+        private String name;
+        private Long parentId;
+
+        public FolderCreateInfo() {}
+
+        public FolderCreateInfo(String name, Long parentId) {
+            this.name = name;
+            this.parentId = parentId;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public Long getParentId() {
+            return parentId;
+        }
+
+        public void setParentId(Long parentId) {
+            this.parentId = parentId;
+        }
+    }
+
+    /**
+     * 批量创建文件夹结果
+     */
+    public static class BatchCreateFoldersResult {
+
+        private List<FileNodeDTO> created;
+        private List<FileNodeDTO> existing;
+
+        public BatchCreateFoldersResult(List<FileNodeDTO> created, List<FileNodeDTO> existing) {
+            this.created = created;
+            this.existing = existing;
+        }
+
+        public List<FileNodeDTO> getCreated() {
+            return created;
+        }
+
+        public List<FileNodeDTO> getExisting() {
+            return existing;
+        }
+    }
 }
