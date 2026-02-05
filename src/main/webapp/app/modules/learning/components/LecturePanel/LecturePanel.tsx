@@ -1,12 +1,23 @@
 import './LecturePanel.scss';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { HiBookOpen, HiVideoCamera, HiDocumentText, HiSparkles, HiArrowPath, HiClock, HiExclamationCircle } from 'react-icons/hi2';
-import { getVideo, getLecturesByVideoId, generateLecture, VideoDTO, LectureDTO } from '../../api/learningApi';
+import {
+  getVideo,
+  getLecturesByVideoId,
+  generateLecture,
+  retryVideoProcess,
+  getStatusDisplay,
+  VideoDTO,
+  LectureDTO,
+} from '../../api/learningApi';
 import { LectureSkeleton } from '../common/Skeleton';
 
 const GENERATE_STEPS = ['正在分析视频字幕...', '正在理解内容结构...', '正在生成学习讲稿...', '正在优化排版格式...'];
+
+// 需要轮询的状态
+const POLLING_STATUSES = ['PROCESSING', 'SUBTITLED', 'GENERATING_LECTURE'];
 
 interface LecturePanelProps {
   videoId: number | null;
@@ -21,6 +32,23 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateStep, setGenerateStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  const loadVideoAndLecture = useCallback(async (id: number, showLoading = true) => {
+    if (showLoading) setIsLoading(true);
+    setError(null);
+    try {
+      const [videoData, lectures] = await Promise.all([getVideo(id), getLecturesByVideoId(id)]);
+      setVideo(videoData);
+      setAllLectures(lectures);
+      setLecture(lectures.find(l => l.isLatest) || null);
+    } catch (err) {
+      setError('加载失败，请重试');
+      console.error('Failed to load video/lecture:', err);
+    } finally {
+      if (showLoading) setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (videoId) {
@@ -30,7 +58,21 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
       setLecture(null);
       setAllLectures([]);
     }
-  }, [videoId]);
+  }, [videoId, loadVideoAndLecture]);
+
+  // 轮询处理中的视频状态
+  useEffect(() => {
+    if (!videoId || !video) return;
+
+    const shouldPoll = POLLING_STATUSES.includes(video.status || '');
+    if (!shouldPoll) return;
+
+    const pollInterval = setInterval(() => {
+      loadVideoAndLecture(videoId, false);
+    }, 3000); // 每 3 秒轮询一次
+
+    return () => clearInterval(pollInterval);
+  }, [videoId, video?.status, loadVideoAndLecture]);
 
   useEffect(() => {
     if (!isGenerating) {
@@ -44,22 +86,6 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
 
     return () => clearInterval(interval);
   }, [isGenerating]);
-
-  const loadVideoAndLecture = async (id: number) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [videoData, lectures] = await Promise.all([getVideo(id), getLecturesByVideoId(id)]);
-      setVideo(videoData);
-      setAllLectures(lectures);
-      setLecture(lectures.find(l => l.isLatest) || null);
-    } catch (err) {
-      setError('加载失败，请重试');
-      console.error('Failed to load video/lecture:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleGenerateLecture = async () => {
     if (!videoId) return;
@@ -76,6 +102,22 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
       console.error('Failed to generate lecture:', err);
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleRetryProcess = async () => {
+    if (!videoId || isRetrying) return;
+    setIsRetrying(true);
+    setError(null);
+    try {
+      await retryVideoProcess(videoId);
+      // 重试后开始轮询
+      await loadVideoAndLecture(videoId, false);
+    } catch (err) {
+      setError('重试失败，请稍后再试');
+      console.error('Failed to retry process:', err);
+    } finally {
+      setIsRetrying(false);
     }
   };
 
@@ -97,6 +139,12 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
       .replace(/([^\n])答\s*:/g, '$1\n\n答:')
       .replace(/\n{3,}/g, '\n\n');
   };
+
+  // 获取视频处理状态显示
+  const statusDisplay = getStatusDisplay(video?.status);
+  const isProcessing = POLLING_STATUSES.includes(video?.status || '');
+  const isFailed = video?.status === 'SUBTITLE_FAILED' || video?.status === 'LECTURE_FAILED';
+  const isCompleted = video?.status === 'COMPLETED';
 
   if (!videoId) {
     return (
@@ -152,6 +200,9 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
             <HiVideoCamera size={24} />
           </span>
           <h2>{video?.title || '视频标题'}</h2>
+          {video?.status && video.status !== 'COMPLETED' && (
+            <span className={`lecture-panel__status lecture-panel__status--${statusDisplay.color}`}>{statusDisplay.text}</span>
+          )}
         </div>
         <div className="lecture-panel__toolbar">
           {allLectures.length > 0 && (
@@ -169,7 +220,44 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
       </div>
 
       <div className="lecture-panel__content">
-        {!lecture ? (
+        {/* 处理中状态 */}
+        {isProcessing && !lecture && (
+          <div className="lecture-panel__processing">
+            <div className="lecture-panel__generating-spinner" />
+            <h3>{statusDisplay.text}</h3>
+            <p>视频正在自动处理中，请稍候...</p>
+            <div className="lecture-panel__generating-progress">
+              <span className={`lecture-panel__generating-dot ${video?.status === 'PROCESSING' ? 'active' : ''}`} />
+              <span
+                className={`lecture-panel__generating-dot ${video?.status === 'SUBTITLED' || video?.status === 'GENERATING_LECTURE' ? 'active' : ''}`}
+              />
+              <span className={`lecture-panel__generating-dot ${video?.status === 'GENERATING_LECTURE' ? 'active' : ''}`} />
+            </div>
+          </div>
+        )}
+
+        {/* 处理失败状态 */}
+        {isFailed && !lecture && (
+          <div className="lecture-panel__failed">
+            <HiExclamationCircle size={64} className="lecture-panel__failed-icon" />
+            <h3>{statusDisplay.text}</h3>
+            <p>{video?.status === 'SUBTITLE_FAILED' ? '字幕提取过程中出现问题，请重试' : '讲解生成过程中出现问题，请重试'}</p>
+            <button className="lecture-panel__retry-btn" onClick={handleRetryProcess} disabled={isRetrying}>
+              {isRetrying ? (
+                <>
+                  <HiClock size={18} /> 重试中...
+                </>
+              ) : (
+                <>
+                  <HiArrowPath size={18} /> 重试处理
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* 无讲稿且已完成处理 */}
+        {!lecture && isCompleted && (
           <div className="lecture-panel__no-lecture">
             {isGenerating ? (
               <div className="lecture-panel__generating">
@@ -195,7 +283,10 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
               </>
             )}
           </div>
-        ) : (
+        )}
+
+        {/* 有讲稿 */}
+        {lecture && (
           <div className="lecture-panel__lecture">
             <div className="lecture-panel__lecture-meta">
               <span>版本 v{lecture.version}</span>

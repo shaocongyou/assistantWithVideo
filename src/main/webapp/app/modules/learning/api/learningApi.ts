@@ -182,3 +182,49 @@ export const batchCreateFolders = async (folders: FolderInfo[]): Promise<BatchCr
   });
   return response.data;
 };
+
+// ==================== 视频处理 API ====================
+
+/**
+ * 重试处理失败的视频
+ * 根据失败状态决定从哪一步重试
+ */
+export const retryVideoProcess = async (videoId: number): Promise<VideoDTO> => {
+  const response = await axios.post<VideoDTO>(`${API_URL}/videos/${videoId}/retry-process`);
+  return response.data;
+};
+
+/**
+ * 视频处理状态
+ */
+export type VideoProcessStatus =
+  | 'PROCESSING' // 处理中（提取字幕）
+  | 'SUBTITLED' // 字幕已提取
+  | 'GENERATING_LECTURE' // 生成讲解中
+  | 'COMPLETED' // 处理完成
+  | 'SUBTITLE_FAILED' // 字幕提取失败
+  | 'LECTURE_FAILED'; // 讲解生成失败
+
+/**
+ * 获取状态显示信息
+ */
+export const getStatusDisplay = (
+  status: string | undefined,
+): { text: string; color: 'blue' | 'green' | 'red' | 'gray'; canRetry: boolean } => {
+  switch (status) {
+    case 'PROCESSING':
+      return { text: '提取字幕中...', color: 'blue', canRetry: false };
+    case 'SUBTITLED':
+      return { text: '字幕已提取', color: 'blue', canRetry: false };
+    case 'GENERATING_LECTURE':
+      return { text: '生成讲解中...', color: 'blue', canRetry: false };
+    case 'COMPLETED':
+      return { text: '已完成', color: 'green', canRetry: false };
+    case 'SUBTITLE_FAILED':
+      return { text: '字幕提取失败', color: 'red', canRetry: true };
+    case 'LECTURE_FAILED':
+      return { text: '讲解生成失败', color: 'red', canRetry: true };
+    default:
+      return { text: '未知状态', color: 'gray', canRetry: false };
+  }
+};
