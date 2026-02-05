@@ -141,12 +141,12 @@ public class VideoResource {
                 // 本地开发：不上传到 R2，直接处理
                 LOG.info("本地开发模式：跳过 R2 上传，直接提取字幕");
                 videoDTO.setFilePath("local://" + originalFileName); // 标记为本地文件
-                videoDTO.setStatus("LOCAL");
+                videoDTO.setStatus("PROCESSING"); // 开始处理
             } else {
                 // 生产环境：上传到 R2
                 String objectName = r2StorageService.uploadFile(file);
                 videoDTO.setFilePath(objectName);
-                videoDTO.setStatus("UPLOADED");
+                videoDTO.setStatus("PROCESSING"); // 开始处理
             }
 
             videoDTO = videoService.save(videoDTO);
@@ -337,6 +337,41 @@ public class VideoResource {
         } catch (RuntimeException e) {
             throw ElasticsearchExceptionMapper.mapException(e);
         }
+    }
+
+    /**
+     * {@code POST  /videos/:id/retry-process} : 重试处理失败的视频
+     */
+    @PostMapping("/{id}/retry-process")
+    @io.swagger.v3.oas.annotations.Operation(summary = "重试处理视频", description = "重试处理失败的视频，根据失败状态决定从哪一步重试")
+    public ResponseEntity<VideoDTO> retryProcess(@PathVariable("id") Long id) {
+        LOG.info("REST request to retry processing Video : {}", id);
+
+        Optional<VideoDTO> videoDTO = videoService.findOne(id);
+        if (videoDTO.isEmpty()) {
+            throw new BadRequestAlertException("视频不存在", ENTITY_NAME, "idnotfound");
+        }
+
+        VideoDTO video = videoDTO.get();
+        String status = video.getStatus();
+
+        // 只有失败状态才能重试
+        if (!"SUBTITLE_FAILED".equals(status) && !"LECTURE_FAILED".equals(status)) {
+            throw new BadRequestAlertException("当前状态不支持重试: " + status, ENTITY_NAME, "invalidstatus");
+        }
+
+        // 更新状态为处理中
+        if ("SUBTITLE_FAILED".equals(status)) {
+            video.setStatus("PROCESSING");
+        } else {
+            video.setStatus("GENERATING_LECTURE");
+        }
+        videoService.update(video);
+
+        // 异步重试
+        videoAudioExtractService.retryProcessAsync(id);
+
+        return ResponseEntity.ok(video);
     }
 
     /**
