@@ -1,6 +1,6 @@
 import './FileTree.scss';
 
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Alert } from 'reactstrap';
 import { HiFolderOpen, HiFolderPlus, HiArrowPath } from 'react-icons/hi2';
 import { getFileTree, deleteFileNode, FileNodeTreeDTO, uploadVideo, batchCreateFolders } from '../../api/learningApi';
@@ -8,7 +8,7 @@ import TreeNode from './TreeNode';
 import { UploadButton } from '../UploadButton/UploadButton';
 import { CreateFolderDialog } from '../CreateFolderDialog/CreateFolderDialog';
 import { FileTreeSkeleton } from '../common/Skeleton';
-import { validateFileType, validateFileSize } from '../../utils/fileValidation';
+import { validateFileType } from '../../utils/fileValidation';
 import { scanFromFileList, ScannedFile, ScanResult, getAllFolderPaths } from '../../utils/folderScanner';
 import { detectDuplicates, DuplicateInfo } from '../../utils/duplicateDetector';
 import { UploadProgress } from '../UploadProgress/UploadProgress';
@@ -17,16 +17,18 @@ import { BatchProgress, BatchFileStatus, UploadStatus } from '../BatchProgress/B
 
 interface FileTreeProps {
   onVideoSelect: (videoId: number) => void;
-  selectedVideoId: number | null;
 }
 
-const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) => {
+const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
   const [nodes, setNodes] = useState<FileNodeTreeDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
   const [selectedFolderName, setSelectedFolderName] = useState<string | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<number[]>([]);
+  const [lastSelectedNodeId, setLastSelectedNodeId] = useState<number | null>(null);
   const [showCreateFolder, setShowCreateFolder] = useState(false);
+  const nodesContainerRef = useRef<HTMLDivElement>(null);
 
   // 右键上传相关状态
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,6 +57,101 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) =
     loadFileTree();
   }, []);
 
+  const nodeLookup = useMemo(() => {
+    const nodeMap = new Map<number, FileNodeTreeDTO>();
+    const parentMap = new Map<number, number | null>();
+
+    const walk = (items: FileNodeTreeDTO[], parentId: number | null) => {
+      for (const item of items) {
+        nodeMap.set(item.id, item);
+        parentMap.set(item.id, parentId);
+        if (item.children && item.children.length > 0) {
+          walk(item.children, item.id);
+        }
+      }
+    };
+
+    walk(nodes, null);
+    return { nodeMap, parentMap };
+  }, [nodes]);
+
+  useEffect(() => {
+    const validSelectedIds = selectedNodeIds.filter(id => nodeLookup.nodeMap.has(id));
+    if (validSelectedIds.length !== selectedNodeIds.length) {
+      setSelectedNodeIds(validSelectedIds);
+    }
+
+    const singleSelectedNode = validSelectedIds.length === 1 ? nodeLookup.nodeMap.get(validSelectedIds[0]) : undefined;
+    if (singleSelectedNode?.type === 'FOLDER') {
+      setSelectedFolderId(singleSelectedNode.id);
+      setSelectedFolderName(singleSelectedNode.name);
+    } else {
+      setSelectedFolderId(null);
+      setSelectedFolderName(null);
+    }
+  }, [selectedNodeIds, nodeLookup]);
+
+  const getVisibleNodeIds = () => {
+    if (!nodesContainerRef.current) {
+      return [] as number[];
+    }
+
+    const isVisibleInTree = (item: HTMLElement) => {
+      let current = item.parentElement;
+      while (current && current !== nodesContainerRef.current) {
+        if (current.classList.contains('tree-node__children') && !current.classList.contains('tree-node__children--expanded')) {
+          return false;
+        }
+        current = current.parentElement;
+      }
+      return true;
+    };
+
+    return Array.from(nodesContainerRef.current.querySelectorAll<HTMLElement>('.tree-node__item[data-node-id]'))
+      .filter(isVisibleInTree)
+      .map(el => Number(el.dataset.nodeId))
+      .filter(id => Number.isFinite(id));
+  };
+
+  const handleNodeInteraction = (node: FileNodeTreeDTO, e: React.MouseEvent, source: 'click' | 'contextmenu') => {
+    const currentSelectedIds = [...selectedNodeIds];
+    let nextSelectedIds = currentSelectedIds;
+    let nextLastSelectedId = lastSelectedNodeId;
+
+    if (source === 'contextmenu') {
+      if (!currentSelectedIds.includes(node.id)) {
+        nextSelectedIds = [node.id];
+      }
+      nextLastSelectedId = node.id;
+    } else if (e.shiftKey && lastSelectedNodeId !== null) {
+      const visibleNodeIds = getVisibleNodeIds();
+      const startIndex = visibleNodeIds.indexOf(lastSelectedNodeId);
+      const endIndex = visibleNodeIds.indexOf(node.id);
+      if (startIndex >= 0 && endIndex >= 0) {
+        nextSelectedIds = visibleNodeIds.slice(Math.min(startIndex, endIndex), Math.max(startIndex, endIndex) + 1);
+      } else {
+        nextSelectedIds = [node.id];
+      }
+      nextLastSelectedId = node.id;
+    } else if (e.ctrlKey || e.metaKey) {
+      nextSelectedIds = currentSelectedIds.includes(node.id)
+        ? currentSelectedIds.filter(id => id !== node.id)
+        : [...currentSelectedIds, node.id];
+      nextLastSelectedId = node.id;
+    } else {
+      nextSelectedIds = [node.id];
+      nextLastSelectedId = node.id;
+
+      if (node.type === 'FILE' && node.videoId) {
+        onVideoSelect(node.videoId);
+      }
+    }
+
+    setSelectedNodeIds(nextSelectedIds);
+    setLastSelectedNodeId(nextLastSelectedId);
+    return nextSelectedIds;
+  };
+
   const loadFileTree = async () => {
     setIsLoading(true);
     setError(null);
@@ -69,11 +166,6 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) =
     }
   };
 
-  const handleFolderSelect = (folderId: number | null, folderName: string | null) => {
-    setSelectedFolderId(folderId);
-    setSelectedFolderName(folderName);
-  };
-
   const handleUploadComplete = () => {
     loadFileTree();
   };
@@ -82,23 +174,56 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) =
     loadFileTree();
   };
 
-  const handleDeleteNode = async (nodeId: number, nodeName: string, isFolder: boolean) => {
-    const typeText = isFolder ? '文件夹' : '视频';
-    const confirmMsg = isFolder
-      ? `确定要删除文件夹 "${nodeName}" 吗？\n⚠️ 文件夹内的所有内容也会被删除！`
-      : `确定要删除视频 "${nodeName}" 吗？`;
+  const getTopLevelNodeIds = (nodeIds: number[]) => {
+    const existingNodeIds = Array.from(new Set(nodeIds)).filter(id => nodeLookup.nodeMap.has(id));
+    const selectedSet = new Set(existingNodeIds);
+    return existingNodeIds.filter(id => {
+      let parentId = nodeLookup.parentMap.get(id) ?? null;
+      while (parentId !== null) {
+        if (selectedSet.has(parentId)) {
+          return false;
+        }
+        parentId = nodeLookup.parentMap.get(parentId) ?? null;
+      }
+      return true;
+    });
+  };
+
+  const handleDeleteNodes = async (nodeIds: number[]) => {
+    const topLevelNodeIds = getTopLevelNodeIds(nodeIds);
+    if (topLevelNodeIds.length === 0) {
+      return;
+    }
+
+    const deletingNodes = topLevelNodeIds
+      .map(id => nodeLookup.nodeMap.get(id))
+      .filter((node): node is FileNodeTreeDTO => node !== undefined);
+    if (deletingNodes.length === 0) {
+      return;
+    }
+
+    const folderCount = deletingNodes.filter(node => node.type === 'FOLDER').length;
+    const confirmMsg =
+      deletingNodes.length === 1
+        ? deletingNodes[0].type === 'FOLDER'
+          ? `确定要删除文件夹 "${deletingNodes[0].name}" 吗？\n⚠️ 文件夹内的所有内容也会被删除！`
+          : `确定要删除视频 "${deletingNodes[0].name}" 吗？`
+        : folderCount > 0
+          ? `确定要删除选中的 ${deletingNodes.length} 个项目吗？\n⚠️ 其中包含文件夹，会递归删除其全部内容！`
+          : `确定要删除选中的 ${deletingNodes.length} 个视频吗？`;
 
     if (window.confirm(confirmMsg)) {
       try {
-        await deleteFileNode(nodeId);
-        if (isFolder && nodeId === selectedFolderId) {
-          setSelectedFolderId(null);
-          setSelectedFolderName(null);
+        for (const deletingNodeId of topLevelNodeIds) {
+          await deleteFileNode(deletingNodeId);
         }
-        loadFileTree();
+
+        setSelectedNodeIds([]);
+        setLastSelectedNodeId(null);
+        await loadFileTree();
       } catch (err) {
-        console.error('Failed to delete node:', err);
-        alert(`删除${typeText}失败，请重试`);
+        console.error('Failed to delete nodes:', err);
+        alert('删除失败，请重试');
       }
     }
   };
@@ -398,17 +523,15 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) =
         )}
 
         {!isLoading && !error && nodes.length > 0 && (
-          <div className="file-tree__nodes">
+          <div className="file-tree__nodes" ref={nodesContainerRef}>
             {nodes.map(node => (
               <TreeNode
                 key={node.id}
                 node={node}
                 level={0}
-                selectedVideoId={selectedVideoId}
-                onVideoSelect={onVideoSelect}
-                selectedFolderId={selectedFolderId}
-                onFolderSelect={handleFolderSelect}
-                onDeleteNode={handleDeleteNode}
+                selectedNodeIds={selectedNodeIds}
+                onNodeInteraction={handleNodeInteraction}
+                onDeleteNodes={handleDeleteNodes}
                 onUploadToFolder={handleUploadToFolder}
               />
             ))}

@@ -47,7 +47,7 @@ export const LearningPage = () => {
     <div className="learning-page">
       {isFileTreeVisible && (
         <div className="learning-page__file-tree">
-          <FileTree onVideoSelect={handleVideoSelect} selectedVideoId={selectedVideoId} />
+          <FileTree onVideoSelect={handleVideoSelect} />
         </div>
       )}
 

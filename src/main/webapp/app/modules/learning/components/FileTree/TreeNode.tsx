@@ -1,37 +1,32 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { HiFolder, HiFolderOpen, HiVideoCamera, HiTrash, HiChevronRight, HiChevronDown, HiDocument, HiArrowUpTray } from 'react-icons/hi2';
+import React, { useEffect, useRef, useState } from 'react';
+import { HiArrowUpTray, HiChevronDown, HiChevronRight, HiDocument, HiFolder, HiFolderOpen, HiTrash, HiVideoCamera } from 'react-icons/hi2';
 import { FileNodeTreeDTO } from '../../api/learningApi';
 
 interface TreeNodeProps {
   node: FileNodeTreeDTO;
   level: number;
-  selectedVideoId: number | null;
-  onVideoSelect: (videoId: number) => void;
-  selectedFolderId?: number | null;
-  onFolderSelect?: (folderId: number | null, folderName: string | null) => void;
-  onDeleteNode?: (nodeId: number, nodeName: string, isFolder: boolean) => void;
+  selectedNodeIds: number[];
+  onNodeInteraction: (node: FileNodeTreeDTO, e: React.MouseEvent, source: 'click' | 'contextmenu') => number[];
+  onDeleteNodes?: (nodeIds: number[]) => void;
   onUploadToFolder?: (folderId: number, folderName: string, type: 'file' | 'folder') => void;
 }
 
-const TreeNode: React.FC<TreeNodeProps> = ({
-  node,
-  level,
-  selectedVideoId,
-  onVideoSelect,
-  selectedFolderId,
-  onFolderSelect,
-  onDeleteNode,
-  onUploadToFolder,
-}) => {
+const TreeNode: React.FC<TreeNodeProps> = ({ node, level, selectedNodeIds, onNodeInteraction, onDeleteNodes, onUploadToFolder }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menuSelectionIds, setMenuSelectionIds] = useState<number[]>([]);
   const [childrenHeight, setChildrenHeight] = useState(0);
   const childrenRef = useRef<HTMLDivElement>(null);
 
   const isFolder = node.type === 'FOLDER';
-  const isVideoSelected = !isFolder && node.videoId === selectedVideoId;
-  const isFolderSelected = isFolder && node.id === selectedFolderId;
   const hasChildren = node.children && node.children.length > 0;
+  const isNodeSelected = selectedNodeIds.includes(node.id);
+  const isVideoSelected = !isFolder && isNodeSelected;
+  const isFolderSelected = isFolder && isNodeSelected;
+
+  const activeSelectionIds = contextMenu ? menuSelectionIds : selectedNodeIds;
+  const deleteTargetIds = activeSelectionIds.includes(node.id) ? activeSelectionIds : [node.id];
+  const canUploadToCurrentFolder = isFolder && deleteTargetIds.length === 1;
 
   useEffect(() => {
     if (childrenRef.current) {
@@ -40,39 +35,40 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   }, [node.children, isExpanded]);
 
   const handleClick = (e: React.MouseEvent) => {
-    if (isFolder) {
+    onNodeInteraction(node, e, 'click');
+
+    const hasModifier = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (isFolder && !hasModifier) {
       setIsExpanded(!isExpanded);
-      if (onFolderSelect) {
-        if (isFolderSelected) {
-          onFolderSelect(null, null);
-        } else {
-          onFolderSelect(node.id, node.name);
-        }
-      }
-    } else if (node.videoId) {
-      onVideoSelect(node.videoId);
     }
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+
+    const nextSelection = onNodeInteraction(node, e, 'contextmenu');
+    setMenuSelectionIds(nextSelection);
     setContextMenu({ x: e.clientX, y: e.clientY });
   };
 
   const handleCloseContextMenu = () => {
     setContextMenu(null);
+    setMenuSelectionIds([]);
   };
 
   const handleDelete = () => {
     setContextMenu(null);
-    if (onDeleteNode) {
-      onDeleteNode(node.id, node.name, isFolder);
+    setMenuSelectionIds([]);
+
+    if (onDeleteNodes) {
+      onDeleteNodes(deleteTargetIds);
     }
   };
 
   const handleUploadFile = () => {
     setContextMenu(null);
+    setMenuSelectionIds([]);
     if (onUploadToFolder) {
       onUploadToFolder(node.id, node.name, 'file');
     }
@@ -80,6 +76,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
 
   const handleUploadFolder = () => {
     setContextMenu(null);
+    setMenuSelectionIds([]);
     if (onUploadToFolder) {
       onUploadToFolder(node.id, node.name, 'folder');
     }
@@ -101,7 +98,13 @@ const TreeNode: React.FC<TreeNodeProps> = ({
 
   return (
     <div className="tree-node">
-      <div className={itemClass} style={{ paddingLeft: `${level * 16 + 8}px` }} onClick={handleClick} onContextMenu={handleContextMenu}>
+      <div
+        className={itemClass}
+        data-node-id={node.id}
+        style={{ paddingLeft: `${level * 16 + 8}px` }}
+        onClick={handleClick}
+        onContextMenu={handleContextMenu}
+      >
         <span className="tree-node__expand">{getExpandIcon()}</span>
         <span className="tree-node__icon">{getIcon()}</span>
         <span className="tree-node__name">{node.name}</span>
@@ -111,7 +114,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
         <>
           <div className="context-menu-overlay" onClick={handleCloseContextMenu} />
           <div className="context-menu" style={{ top: contextMenu.y, left: contextMenu.x }}>
-            {isFolder && (
+            {canUploadToCurrentFolder && (
               <>
                 <div className="context-menu__item" onClick={handleUploadFile}>
                   <HiDocument size={16} /> 上传文件
@@ -123,7 +126,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               </>
             )}
             <div className="context-menu__item context-menu__item--danger" onClick={handleDelete}>
-              <HiTrash size={16} /> 删除
+              <HiTrash size={16} /> {deleteTargetIds.length > 1 ? `删除选中 (${deleteTargetIds.length})` : '删除'}
             </div>
           </div>
         </>
@@ -140,11 +143,9 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               <TreeNode
                 node={child}
                 level={level + 1}
-                selectedVideoId={selectedVideoId}
-                onVideoSelect={onVideoSelect}
-                selectedFolderId={selectedFolderId}
-                onFolderSelect={onFolderSelect}
-                onDeleteNode={onDeleteNode}
+                selectedNodeIds={selectedNodeIds}
+                onNodeInteraction={onNodeInteraction}
+                onDeleteNodes={onDeleteNodes}
                 onUploadToFolder={onUploadToFolder}
               />
             </div>
