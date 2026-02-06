@@ -28,6 +28,7 @@
     -->
 
     <logger name="com.mycompany.myapp" level="INFO"/>
+    <logger name="ws.schild.jave" level="WARN"/>
 
     <logger name="angus.activation" level="WARN"/>
     <logger name="jakarta.activation" level="WARN"/>

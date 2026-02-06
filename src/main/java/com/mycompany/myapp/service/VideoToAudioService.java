@@ -4,14 +4,20 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import ws.schild.jave.Encoder;
 import ws.schild.jave.EncoderException;
 import ws.schild.jave.MultimediaObject;
+import ws.schild.jave.encode.ArgType;
 import ws.schild.jave.encode.AudioAttributes;
+import ws.schild.jave.encode.EncodingArgument;
 import ws.schild.jave.encode.EncodingAttributes;
+import ws.schild.jave.encode.SimpleArgument;
 
 /**
  * 视频转音频服务
@@ -21,6 +27,9 @@ import ws.schild.jave.encode.EncodingAttributes;
 public class VideoToAudioService {
 
     private static final Logger LOG = LoggerFactory.getLogger(VideoToAudioService.class);
+    private static final List<EncodingArgument> QUIET_FFMPEG_OPTIONS = Collections.singletonList(
+        new SimpleArgument(ArgType.GLOBAL, attrs -> Stream.of("-loglevel", "error", "-nostats"))
+    );
 
     public byte[] extractAudio(byte[] videoData, String originalFileName) throws IOException {
         LOG.info("开始从视频提取音频: {}", originalFileName);
@@ -45,7 +54,7 @@ public class VideoToAudioService {
 
             Encoder encoder = new Encoder();
             MultimediaObject source = new MultimediaObject(videoFile);
-            encoder.encode(source, audioFile, attrs);
+            encoder.encode(Collections.singletonList(source), audioFile, attrs, null, QUIET_FFMPEG_OPTIONS);
 
             byte[] audioData = Files.readAllBytes(tempAudioPath);
             LOG.info("音频提取成功，大小: {} bytes", audioData.length);

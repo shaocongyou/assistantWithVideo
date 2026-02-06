@@ -1,6 +1,8 @@
 package com.mycompany.myapp.aop.logging;
 
+import java.lang.reflect.Array;
 import java.util.Arrays;
+import java.util.stream.Collectors;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.AfterThrowing;
@@ -11,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.web.multipart.MultipartFile;
 import tech.jhipster.config.JHipsterConstants;
 
 /**
@@ -97,17 +100,74 @@ public class LoggingAspect {
     public Object logAround(ProceedingJoinPoint joinPoint) throws Throwable {
         Logger log = logger(joinPoint);
         if (log.isDebugEnabled()) {
-            log.debug("Enter: {}() with argument[s] = {}", joinPoint.getSignature().getName(), Arrays.toString(joinPoint.getArgs()));
+            log.debug("Enter: {}() with argument[s] = {}", joinPoint.getSignature().getName(), formatArguments(joinPoint.getArgs()));
         }
         try {
             Object result = joinPoint.proceed();
             if (log.isDebugEnabled()) {
-                log.debug("Exit: {}() with result = {}", joinPoint.getSignature().getName(), result);
+                log.debug("Exit: {}() with result = {}", joinPoint.getSignature().getName(), sanitizeValue(result));
             }
             return result;
         } catch (IllegalArgumentException e) {
-            log.error("Illegal argument: {} in {}()", Arrays.toString(joinPoint.getArgs()), joinPoint.getSignature().getName());
+            log.error("Illegal argument: {} in {}()", formatArguments(joinPoint.getArgs()), joinPoint.getSignature().getName());
             throw e;
         }
+    }
+
+    private String formatArguments(Object[] args) {
+        if (args == null || args.length == 0) {
+            return "[]";
+        }
+        return Arrays.stream(args).map(this::sanitizeValue).collect(Collectors.joining(", ", "[", "]"));
+    }
+
+    private String sanitizeValue(Object value) {
+        if (value == null) {
+            return "null";
+        }
+        if (value instanceof byte[] bytes) {
+            return "byte[" + bytes.length + "]";
+        }
+        if (value instanceof short[] shorts) {
+            return "short[" + shorts.length + "]";
+        }
+        if (value instanceof int[] ints) {
+            return "int[" + ints.length + "]";
+        }
+        if (value instanceof long[] longs) {
+            return "long[" + longs.length + "]";
+        }
+        if (value instanceof float[] floats) {
+            return "float[" + floats.length + "]";
+        }
+        if (value instanceof double[] doubles) {
+            return "double[" + doubles.length + "]";
+        }
+        if (value instanceof char[] chars) {
+            return "char[" + chars.length + "]";
+        }
+        if (value instanceof boolean[] booleans) {
+            return "boolean[" + booleans.length + "]";
+        }
+        if (value instanceof MultipartFile file) {
+            return (
+                "MultipartFile{name='" +
+                file.getOriginalFilename() +
+                "', size=" +
+                file.getSize() +
+                ", contentType='" +
+                file.getContentType() +
+                "'}"
+            );
+        }
+        Class<?> valueClass = value.getClass();
+        if (valueClass.isArray()) {
+            return valueClass.getComponentType().getSimpleName() + "[" + Array.getLength(value) + "]";
+        }
+        String text = String.valueOf(value);
+        if (text.length() > 1000) {
+            return text.substring(0, 1000) + "...(truncated)";
+        }
+        return text;
     }
 }

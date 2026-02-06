@@ -26,6 +26,7 @@ logging:
     org.jboss: WARN
     io.minio: WARN
     okhttp3: WARN
+    ws.schild.jave: WARN
 
 management:
   health:
