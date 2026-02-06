@@ -251,7 +251,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) =
             folderIdMap.set(path, folder.id);
           }
         } catch (err) {
-          console.warn(`创建文件夹失败: ${path}`, err);
+          console.error(`创建文件夹失败: ${path}`, err);
         }
       }
     }
@@ -268,7 +268,13 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, selectedVideoId }) =
 
       try {
         const parentPath = file.parentFolders.join('/');
-        const folderId = parentPath ? folderIdMap.get(parentPath) || targetId : targetId;
+        const folderId = parentPath ? folderIdMap.get(parentPath) : targetId;
+
+        if (parentPath && folderId === undefined) {
+          status[i] = { ...status[i], status: 'failed', error: `目标文件夹创建失败: ${parentPath}` };
+          setBatchFiles([...status]);
+          continue;
+        }
 
         const title = file.name.replace(/\.[^/.]+$/, '');
 

@@ -193,14 +193,13 @@ export const UploadButton: React.FC<UploadButtonProps> = ({ targetFolderId, targ
         const parentId = parentPath ? folderIdMap.get(parentPath) || targetFolderId : targetFolderId;
 
         try {
-          // 使用批量创建 API（单个文件夹也可以用）
           const result = await batchCreateFolders([{ name: folderName, parentId }]);
           const folder = result.created[0] || result.existing[0];
           if (folder) {
             folderIdMap.set(path, folder.id);
           }
         } catch (err) {
-          console.warn(`创建文件夹失败: ${path}`, err);
+          console.error(`创建文件夹失败: ${path}`, err);
         }
       }
     }
@@ -219,7 +218,13 @@ export const UploadButton: React.FC<UploadButtonProps> = ({ targetFolderId, targ
       try {
         // 确定目标文件夹
         const parentPath = file.parentFolders.join('/');
-        const folderId = parentPath ? folderIdMap.get(parentPath) || targetFolderId : targetFolderId;
+        const folderId = parentPath ? folderIdMap.get(parentPath) : targetFolderId;
+
+        if (parentPath && folderId === undefined) {
+          status[i] = { ...status[i], status: 'failed', error: `目标文件夹创建失败: ${parentPath}` };
+          setBatchFiles([...status]);
+          continue;
+        }
 
         const title = file.name.replace(/\.[^/.]+$/, '');
 

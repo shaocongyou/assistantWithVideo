@@ -71,13 +71,13 @@ export function scanFromFileList(fileList: FileList, rootFolderName: string): Sc
 
   for (let i = 0; i < fileList.length; i++) {
     const file = fileList[i];
+    const relativePath = (file as any).webkitRelativePath || file.name;
 
     if (!isVideoFile(file)) {
       continue;
     }
 
     // webkitRelativePath 格式: "folderName/subFolder/file.mp4"
-    const relativePath = (file as any).webkitRelativePath || file.name;
     const pathParts = relativePath.split('/');
 
     // 保留完整的文件夹路径（包含根文件夹名），只移除文件名
@@ -112,7 +112,7 @@ export async function scanFolder(dirEntry: FileSystemDirectoryEntry): Promise<Sc
   const files: ScannedFile[] = [];
   let totalSize = 0;
 
-  await scanDirectoryRecursive(dirEntry, '', [], files);
+  await scanDirectoryRecursive(dirEntry, dirEntry.name, [dirEntry.name], files);
 
   for (const f of files) {
     totalSize += f.size;
