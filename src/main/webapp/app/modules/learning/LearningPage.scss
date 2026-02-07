@@ -11,14 +11,44 @@
 
   &__file-tree {
     width: 280px;
-    min-width: 240px;
-    max-width: 320px;
+    min-width: 220px;
+    max-width: 520px;
     height: 100%;
     background-color: var(--color-bg-secondary, #1e293b);
     overflow: hidden;
     display: flex;
     flex-direction: column;
     box-shadow: 2px 0 8px var(--shadow-md, rgba(0, 0, 0, 0.4));
+  }
+
+  &__file-tree-resizer {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 8px;
+    cursor: col-resize;
+    z-index: 12;
+    background: transparent;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      width: 2px;
+      height: 100%;
+      transform: translateX(-50%);
+      background: transparent;
+      transition:
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+
+    &:hover::before,
+    &--active::before {
+      background: var(--color-primary, #2dd4bf);
+      box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.2);
+    }
   }
 
   &__file-tree-toggle {
@@ -61,14 +91,45 @@
 
   &__qa-panel {
     width: 340px;
-    min-width: 300px;
-    max-width: 400px;
+    min-width: 280px;
+    max-width: 560px;
     height: 100%;
     background-color: var(--color-bg-secondary, #1e293b);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     box-shadow: -2px 0 8px var(--shadow-md, rgba(0, 0, 0, 0.4));
+  }
+
+  &__qa-resizer {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 8px;
+    cursor: col-resize;
+    z-index: 12;
+    transform: translateX(50%);
+    background: transparent;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      width: 2px;
+      height: 100%;
+      transform: translateX(-50%);
+      background: transparent;
+      transition:
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+
+    &:hover::before,
+    &--active::before {
+      background: var(--color-primary, #2dd4bf);
+      box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.2);
+    }
   }
 
   &__qa-toggle {
@@ -110,6 +171,10 @@
       box-shadow: -4px 0 12px rgba(0, 0, 0, 0.4);
     }
 
+    &__qa-resizer {
+      display: none;
+    }
+
     &__qa-toggle {
       right: 340px;
 
@@ -133,6 +198,10 @@
       display: none;
     }
 
+    &__file-tree-resizer {
+      display: none;
+    }
+
     &__lecture-panel {
       flex: 1;
       min-width: 100%;
@@ -144,6 +213,10 @@
       height: 300px;
       position: relative;
       border-top: 1px solid var(--color-border, #334155);
+    }
+
+    &__qa-resizer {
+      display: none;
     }
 
     &__qa-toggle {

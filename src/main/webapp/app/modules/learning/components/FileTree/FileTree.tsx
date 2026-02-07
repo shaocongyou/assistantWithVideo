@@ -20,6 +20,30 @@ interface FileTreeProps {
   onVideoSelect: (videoId: number) => void;
 }
 
+const nameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
+const compareTreeNode = (a: FileNodeTreeDTO, b: FileNodeTreeDTO) => {
+  if (a.type !== b.type) {
+    return a.type === 'FOLDER' ? -1 : 1;
+  }
+
+  const nameCompare = nameCollator.compare(a.name, b.name);
+  if (nameCompare !== 0) {
+    return nameCompare;
+  }
+
+  return a.id - b.id;
+};
+
+const sortTreeNodes = (items: FileNodeTreeDTO[]): FileNodeTreeDTO[] => {
+  return [...items]
+    .map(item => ({
+      ...item,
+      children: item.children ? sortTreeNodes(item.children) : [],
+    }))
+    .sort(compareTreeNode);
+};
+
 const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
   const [nodes, setNodes] = useState<FileNodeTreeDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -159,7 +183,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
     setError(null);
     try {
       const data = await getFileTree();
-      setNodes(data);
+      setNodes(sortTreeNodes(data));
     } catch (err) {
       setError('加载文件夹失败');
       console.error('Failed to load file tree:', err);
