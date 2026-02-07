@@ -203,7 +203,8 @@ export type VideoProcessStatus =
   | 'GENERATING_LECTURE' // 生成讲解中
   | 'COMPLETED' // 处理完成
   | 'SUBTITLE_FAILED' // 字幕提取失败
-  | 'LECTURE_FAILED'; // 讲解生成失败
+  | 'LECTURE_FAILED' // 讲解生成失败
+  | 'NEED_REUPLOAD'; // 需要重新上传
 
 /**
  * 获取状态显示信息
@@ -224,6 +225,8 @@ export const getStatusDisplay = (
       return { text: '字幕提取失败', color: 'red', canRetry: true };
     case 'LECTURE_FAILED':
       return { text: '讲解生成失败', color: 'red', canRetry: true };
+    case 'NEED_REUPLOAD':
+      return { text: '需要重新上传', color: 'red', canRetry: false };
     default:
       return { text: '未知状态', color: 'gray', canRetry: false };
   }

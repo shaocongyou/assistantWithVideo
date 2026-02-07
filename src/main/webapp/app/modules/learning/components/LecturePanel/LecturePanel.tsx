@@ -143,7 +143,7 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
   // 获取视频处理状态显示
   const statusDisplay = getStatusDisplay(video?.status);
   const isProcessing = POLLING_STATUSES.includes(video?.status || '');
-  const isFailed = video?.status === 'SUBTITLE_FAILED' || video?.status === 'LECTURE_FAILED';
+  const isFailed = video?.status === 'SUBTITLE_FAILED' || video?.status === 'LECTURE_FAILED' || video?.status === 'NEED_REUPLOAD';
   const isCompleted = video?.status === 'COMPLETED';
 
   if (!videoId) {
@@ -241,18 +241,24 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
           <div className="lecture-panel__failed">
             <HiExclamationCircle size={64} className="lecture-panel__failed-icon" />
             <h3>{statusDisplay.text}</h3>
-            <p>{video?.status === 'SUBTITLE_FAILED' ? '字幕提取过程中出现问题，请重试' : '讲解生成过程中出现问题，请重试'}</p>
-            <button className="lecture-panel__retry-btn" onClick={handleRetryProcess} disabled={isRetrying}>
-              {isRetrying ? (
-                <>
-                  <HiClock size={18} /> 重试中...
-                </>
-              ) : (
-                <>
-                  <HiArrowPath size={18} /> 重试处理
-                </>
-              )}
-            </button>
+            <p>
+              {video?.status === 'SUBTITLE_FAILED' && '字幕提取过程中出现问题，可尝试重试一次'}
+              {video?.status === 'LECTURE_FAILED' && '讲解生成过程中出现问题，可尝试重试一次'}
+              {video?.status === 'NEED_REUPLOAD' && '当前视频需要重新上传后才能继续生成字幕和讲稿'}
+            </p>
+            {statusDisplay.canRetry && (
+              <button className="lecture-panel__retry-btn" onClick={handleRetryProcess} disabled={isRetrying}>
+                {isRetrying ? (
+                  <>
+                    <HiClock size={18} /> 重试中...
+                  </>
+                ) : (
+                  <>
+                    <HiArrowPath size={18} /> 重试处理
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
 

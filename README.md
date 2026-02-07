@@ -6,6 +6,26 @@ This is a "microservice" application intended to be part of a microservice archi
 
 This application is configured for Service Discovery and Configuration with Consul. On launch, it will refuse to start if it is not able to connect to Consul at [http://localhost:8500](http://localhost:8500). For more information, read our documentation on [Service Discovery and Configuration with Consul][].
 
+## Environment Variables
+
+Do not commit real API keys or cloud credentials into `application-*.yml`.
+For local development, set these variables in your shell or IDE run configuration:
+
+```bash
+R2_ENDPOINT=...
+R2_ACCESS_KEY=...
+R2_SECRET_KEY=...
+R2_BUCKET_NAME=video
+SILICONFLOW_API_KEY=...
+SILICONFLOW_API_URL=https://api.siliconflow.cn/v1/audio/transcriptions
+SILICONFLOW_MODEL=FunAudioLLM/SenseVoiceSmall
+OPENAI_API_KEY=...
+OPENAI_API_URL=https://api-inference.modelscope.cn/v1/chat/completions
+OPENAI_MODEL=ZhipuAI/GLM-4.7
+OPENAI_MAX_TOKENS=16384
+OPENAI_TEMPERATURE=0.7
+```
+
 ## Project Structure
 
 Node is required for generation and recommended for development. `package.json` is always generated for a better development experience with prettier, commit hooks, scripts and so on.

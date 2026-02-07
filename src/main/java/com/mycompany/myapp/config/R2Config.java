@@ -1,9 +1,11 @@
 package com.mycompany.myapp.config;
 
 import io.minio.MinioClient;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 
 /**
  * R2 对象存储配置类
@@ -19,8 +21,22 @@ public class R2Config {
     private String bucketName;
 
     @Bean
+    @ConditionalOnExpression(
+        "T(org.springframework.util.StringUtils).hasText('${r2.endpoint:}') and " +
+        "T(org.springframework.util.StringUtils).hasText('${r2.access-key:}') and " +
+        "T(org.springframework.util.StringUtils).hasText('${r2.secret-key:}')"
+    )
     public MinioClient r2Client() {
         return MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build();
+    }
+
+    public boolean isConfigured() {
+        return (
+            StringUtils.hasText(endpoint) &&
+            StringUtils.hasText(accessKey) &&
+            StringUtils.hasText(secretKey) &&
+            StringUtils.hasText(bucketName)
+        );
     }
 
     // Getters and Setters

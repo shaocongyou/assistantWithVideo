@@ -33,6 +33,7 @@ public class Subtitle implements Serializable {
     private String content;
 
     @ManyToOne(optional = false)
+    @JoinColumn(name = "video_id", nullable = false, unique = true)
     @NotNull
     @JsonIgnoreProperties(value = { "videoQAS", "subtitles", "lectures" }, allowSetters = true)
     private Video video;

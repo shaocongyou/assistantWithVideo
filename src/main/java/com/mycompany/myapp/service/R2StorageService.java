@@ -2,7 +2,11 @@ package com.mycompany.myapp.service;
 
 import com.mycompany.myapp.config.R2Config;
 import io.minio.*;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,6 +79,25 @@ public class R2StorageService {
             byte[] data = stream.readAllBytes();
             log.info("文件下载成功: {} (大小: {} MB)", objectName, String.format("%.2f", data.length / 1024.0 / 1024.0));
             return data;
+        }
+    }
+
+    public Path downloadFileToTemp(String objectName, String suffix) throws Exception {
+        String normalizedSuffix = suffix != null && suffix.startsWith(".") ? suffix : ".tmp";
+        Path tempFile = Files.createTempFile("r2_video_", normalizedSuffix);
+
+        try (InputStream stream = r2Client.getObject(GetObjectArgs.builder().bucket(r2Config.getBucketName()).object(objectName).build())) {
+            Files.copy(stream, tempFile, StandardCopyOption.REPLACE_EXISTING);
+            long size = Files.size(tempFile);
+            log.info("文件下载到临时路径成功: {} -> {} (大小: {} MB)", objectName, tempFile, String.format("%.2f", size / 1024.0 / 1024.0));
+            return tempFile;
+        } catch (Exception e) {
+            try {
+                Files.deleteIfExists(tempFile);
+            } catch (IOException cleanupEx) {
+                log.warn("清理临时文件失败: {}", tempFile, cleanupEx);
+            }
+            throw e;
         }
     }
 

@@ -3,6 +3,10 @@ package com.mycompany.myapp.service;
 import com.mycompany.myapp.domain.enumeration.LectureSourceType;
 import com.mycompany.myapp.service.dto.SubtitleDTO;
 import com.mycompany.myapp.service.dto.VideoDTO;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
@@ -44,14 +48,46 @@ public class VideoAudioExtractService {
     }
 
     @Async
-    public void extractAndUploadAudioAsync(Long videoId, byte[] videoData, String originalFileName) {
-        LOG.info("开始异步处理视频，视频 ID: {}, 文件名: {}", videoId, originalFileName);
+    public void extractAndUploadAudioFromLocalAsync(
+        Long videoId,
+        String localVideoPath,
+        String originalFileName,
+        boolean deleteAfterProcess
+    ) {
+        Path videoPath;
+        try {
+            videoPath = Path.of(localVideoPath);
+        } catch (InvalidPathException ex) {
+            LOG.error("本地视频路径无效，视频 ID: {}, 路径: {}", videoId, localVideoPath, ex);
+            updateVideoStatus(videoId, "SUBTITLE_FAILED");
+            return;
+        }
 
-        String subtitleContent = null;
+        processVideoFile(videoId, videoPath, originalFileName, deleteAfterProcess);
+    }
+
+    @Async
+    public void extractAndUploadAudioFromR2Async(Long videoId, String objectName, String originalFileName) {
+        LOG.info("开始异步处理 R2 视频，视频 ID: {}, 对象名: {}", videoId, objectName);
+
+        Path tempVideoPath = null;
+        try {
+            tempVideoPath = r2StorageService.downloadFileToTemp(objectName, getFileExtension(originalFileName));
+            processVideoFile(videoId, tempVideoPath, originalFileName, true);
+        } catch (Exception e) {
+            LOG.error("从 R2 拉取视频并处理失败，视频 ID: {}, 对象名: {}", videoId, objectName, e);
+            updateVideoStatus(videoId, "SUBTITLE_FAILED");
+        }
+    }
+
+    private void processVideoFile(Long videoId, Path videoPath, String originalFileName, boolean deleteSourceAfterProcess) {
+        LOG.info("开始异步处理视频文件，视频 ID: {}, 路径: {}", videoId, videoPath);
+
+        String subtitleContent;
 
         try {
             LOG.info("步骤1: 开始提取音频...");
-            byte[] audioData = videoToAudioService.extractAudio(videoData, originalFileName);
+            byte[] audioData = videoToAudioService.extractAudio(videoPath, originalFileName);
             LOG.info("音频提取完成，大小: {} MB", String.format("%.2f", audioData.length / 1024.0 / 1024.0));
 
             LOG.info("步骤2: 上传音频到 R2...");
@@ -65,12 +101,8 @@ public class VideoAudioExtractService {
 
             LOG.info("步骤4: 保存字幕到数据库...");
             VideoDTO video = videoService.findOne(videoId).orElseThrow(() -> new RuntimeException("视频不存在: " + videoId));
-            SubtitleDTO subtitleDTO = new SubtitleDTO();
-            subtitleDTO.setContent(subtitleContent);
-            subtitleDTO.setVideo(video);
-            subtitleService.save(subtitleDTO);
+            saveOrUpdateSubtitle(videoId, video, subtitleContent);
 
-            // 更新状态为 SUBTITLED
             video.setStatus("SUBTITLED");
             videoService.update(video);
             LOG.info("字幕保存完成，视频 ID: {}", videoId);
@@ -78,9 +110,12 @@ public class VideoAudioExtractService {
             LOG.error("字幕提取失败，视频 ID: {}", videoId, e);
             updateVideoStatus(videoId, "SUBTITLE_FAILED");
             return;
+        } finally {
+            if (deleteSourceAfterProcess) {
+                cleanupTempFile(videoPath);
+            }
         }
 
-        // 步骤5: 自动生成 AI 讲解
         generateAiLecture(videoId, subtitleContent);
     }
 
@@ -123,36 +158,20 @@ public class VideoAudioExtractService {
     }
 
     /**
-     * 重试处理失败的视频
+     * 仅重试讲稿生成（字幕已存在）
      */
     @Async
-    public void retryProcessAsync(Long videoId) {
-        LOG.info("重试处理视频，视频 ID: {}", videoId);
+    public void retryLectureGenerationAsync(Long videoId) {
+        LOG.info("重试讲稿生成，视频 ID: {}", videoId);
 
-        VideoDTO video = videoService.findOne(videoId).orElse(null);
-        if (video == null) {
-            LOG.error("视频不存在: {}", videoId);
+        String subtitleContent = subtitleService.getSubtitleContentByVideoId(videoId);
+        if (subtitleContent == null || subtitleContent.isEmpty()) {
+            LOG.error("字幕不存在，无法重试生成讲稿，视频 ID: {}", videoId);
+            updateVideoStatus(videoId, "NEED_REUPLOAD");
             return;
         }
 
-        String status = video.getStatus();
-
-        if ("LECTURE_FAILED".equals(status)) {
-            // 讲解生成失败，使用已有字幕重新生成
-            String subtitleContent = subtitleService.getSubtitleContentByVideoId(videoId);
-            if (subtitleContent == null || subtitleContent.isEmpty()) {
-                LOG.error("字幕不存在，无法重试生成讲解，视频 ID: {}", videoId);
-                return;
-            }
-            generateAiLecture(videoId, subtitleContent);
-        } else if ("SUBTITLE_FAILED".equals(status)) {
-            // 字幕提取失败，需要重新获取视频数据
-            // 由于视频数据不在数据库中，需要从存储获取
-            LOG.warn("字幕提取失败的重试需要重新上传视频，视频 ID: {}", videoId);
-            updateVideoStatus(videoId, "NEED_REUPLOAD");
-        } else {
-            LOG.warn("视频状态不支持重试: {}, 视频 ID: {}", status, videoId);
-        }
+        generateAiLecture(videoId, subtitleContent);
     }
 
     private void updateVideoStatus(Long videoId, String status) {
@@ -167,11 +186,40 @@ public class VideoAudioExtractService {
         }
     }
 
+    private void saveOrUpdateSubtitle(Long videoId, VideoDTO video, String subtitleContent) {
+        SubtitleDTO subtitleDTO = new SubtitleDTO();
+        subtitleDTO.setContent(subtitleContent);
+        subtitleDTO.setVideo(video);
+
+        subtitleService.findByVideoId(videoId).ifPresent(existing -> subtitleDTO.setId(existing.getId()));
+
+        if (subtitleDTO.getId() == null) {
+            subtitleService.save(subtitleDTO);
+            return;
+        }
+        subtitleService.update(subtitleDTO);
+    }
+
+    private void cleanupTempFile(Path tempPath) {
+        try {
+            Files.deleteIfExists(tempPath);
+        } catch (IOException cleanupEx) {
+            LOG.warn("清理临时文件失败: {}", tempPath, cleanupEx);
+        }
+    }
+
     private String getAudioFileName(String videoFileName) {
         if (videoFileName != null && videoFileName.contains(".")) {
             return videoFileName.substring(0, videoFileName.lastIndexOf(".")) + ".mp3";
         }
         return "audio.mp3";
+    }
+
+    private String getFileExtension(String fileName) {
+        if (fileName != null && fileName.contains(".")) {
+            return fileName.substring(fileName.lastIndexOf("."));
+        }
+        return ".mp4";
     }
 
     /**

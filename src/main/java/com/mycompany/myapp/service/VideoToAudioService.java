@@ -35,11 +35,25 @@ public class VideoToAudioService {
         LOG.info("开始从视频提取音频: {}", originalFileName);
 
         Path tempVideoPath = Files.createTempFile("video_", getFileExtension(originalFileName));
+        try {
+            Files.write(tempVideoPath, videoData);
+            return extractAudio(tempVideoPath, originalFileName);
+        } finally {
+            try {
+                Files.deleteIfExists(tempVideoPath);
+            } catch (IOException e) {
+                LOG.warn("清理临时文件失败", e);
+            }
+        }
+    }
+
+    public byte[] extractAudio(Path videoPath, String originalFileName) throws IOException {
+        LOG.info("开始从视频文件提取音频: {}", originalFileName);
+
         Path tempAudioPath = Files.createTempFile("audio_", ".mp3");
 
         try {
-            Files.write(tempVideoPath, videoData);
-            File videoFile = tempVideoPath.toFile();
+            File videoFile = videoPath.toFile();
             File audioFile = tempAudioPath.toFile();
 
             AudioAttributes audio = new AudioAttributes();
@@ -65,7 +79,6 @@ public class VideoToAudioService {
             throw new IOException("Failed to extract audio from video: " + e.getMessage(), e);
         } finally {
             try {
-                Files.deleteIfExists(tempVideoPath);
                 Files.deleteIfExists(tempAudioPath);
             } catch (IOException e) {
                 LOG.warn("清理临时文件失败", e);

@@ -9,6 +9,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -118,6 +120,7 @@ public class VideoResource {
         jakarta.servlet.http.HttpServletRequest request
     ) throws URISyntaxException {
         LOG.debug("REST request to upload Video : {}, folderId: {}", title, folderId);
+        Path localTempVideoPath = null;
 
         String currentUser = com.mycompany.myapp.security.SecurityUtils.getCurrentUserLogin()
             .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
@@ -128,8 +131,8 @@ public class VideoResource {
         LOG.info("Upload request from host: {}, isLocalDev: {}", host, isLocalDev);
 
         try {
-            byte[] videoData = file.getBytes();
-            String originalFileName = file.getOriginalFilename();
+            String originalFileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "uploaded-video.mp4";
+            String objectName = null;
 
             VideoDTO videoDTO = new VideoDTO();
             videoDTO.setTitle(title);
@@ -140,11 +143,13 @@ public class VideoResource {
             if (isLocalDev) {
                 // 本地开发：不上传到 R2，直接处理
                 LOG.info("本地开发模式：跳过 R2 上传，直接提取字幕");
+                localTempVideoPath = Files.createTempFile("video_upload_", getFileExtension(originalFileName));
+                file.transferTo(localTempVideoPath);
                 videoDTO.setFilePath("local://" + originalFileName); // 标记为本地文件
                 videoDTO.setStatus("PROCESSING"); // 开始处理
             } else {
                 // 生产环境：上传到 R2
-                String objectName = r2StorageService.uploadFile(file);
+                objectName = r2StorageService.uploadFile(file);
                 videoDTO.setFilePath(objectName);
                 videoDTO.setStatus("PROCESSING"); // 开始处理
             }
@@ -156,12 +161,22 @@ public class VideoResource {
             LOG.info("Created FileNode for video {} in folder {}", videoDTO.getId(), folderId);
 
             // 异步提取音频和字幕（本地和生产都需要）
-            videoAudioExtractService.extractAndUploadAudioAsync(videoDTO.getId(), videoData, originalFileName);
+            if (isLocalDev) {
+                videoAudioExtractService.extractAndUploadAudioFromLocalAsync(
+                    videoDTO.getId(),
+                    localTempVideoPath.toString(),
+                    originalFileName,
+                    true
+                );
+            } else {
+                videoAudioExtractService.extractAndUploadAudioFromR2Async(videoDTO.getId(), objectName, originalFileName);
+            }
 
             return ResponseEntity.created(new URI("/api/videos/" + videoDTO.getId()))
                 .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, ENTITY_NAME, videoDTO.getId().toString()))
                 .body(videoDTO);
         } catch (Exception e) {
+            cleanupTempFile(localTempVideoPath);
             LOG.error("Error uploading video", e);
             throw new BadRequestAlertException("Failed to upload video: " + e.getMessage(), ENTITY_NAME, "uploadfailed");
         }
@@ -269,6 +284,7 @@ public class VideoResource {
     )
     public ResponseEntity<java.util.Map<String, String>> transcribeVideo(@PathVariable("id") Long id) {
         LOG.debug("REST request to transcribe Video : {}", id);
+        Path tempVideoPath = null;
         try {
             Optional<VideoDTO> videoDTO = videoService.findOne(id);
             if (videoDTO.isEmpty()) {
@@ -276,27 +292,31 @@ public class VideoResource {
             }
 
             String filePath = videoDTO.get().getFilePath();
-            byte[] videoData = r2StorageService.downloadFile(filePath);
+            if (filePath == null || filePath.startsWith("local://")) {
+                throw new BadRequestAlertException("当前视频需要重新上传后再转录", ENTITY_NAME, "needreupload");
+            }
+
+            tempVideoPath = r2StorageService.downloadFileToTemp(filePath, getFileExtension(videoDTO.get().getFileName()));
+            long originalSize = Files.size(tempVideoPath);
 
             LOG.info("开始提取音频...");
-            byte[] audioData = videoToAudioService.extractAudio(videoData, videoDTO.get().getFileName());
+            byte[] audioData = videoToAudioService.extractAudio(tempVideoPath, videoDTO.get().getFileName());
             LOG.info("音频提取完成，大小: {} MB", String.format("%.2f", audioData.length / 1024.0 / 1024.0));
 
             String transcription = sttService.transcribeAudio(audioData, "audio.mp3");
 
-            com.mycompany.myapp.service.dto.SubtitleDTO subtitleDTO = new com.mycompany.myapp.service.dto.SubtitleDTO();
-            subtitleDTO.setContent(transcription);
-            subtitleDTO.setVideo(videoDTO.get());
-            subtitleService.save(subtitleDTO);
+            saveOrUpdateSubtitle(id, videoDTO.get(), transcription);
 
             java.util.Map<String, String> response = new java.util.HashMap<>();
             response.put("text", transcription);
-            response.put("originalSize", String.format("%.2f MB", videoData.length / 1024.0 / 1024.0));
+            response.put("originalSize", String.format("%.2f MB", originalSize / 1024.0 / 1024.0));
             response.put("audioSize", String.format("%.2f MB", audioData.length / 1024.0 / 1024.0));
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             LOG.error("Error transcribing video", e);
             throw new BadRequestAlertException("Failed to transcribe video: " + e.getMessage(), ENTITY_NAME, "transcribefailed");
+        } finally {
+            cleanupTempFile(tempVideoPath);
         }
     }
 
@@ -308,7 +328,7 @@ public class VideoResource {
         LOG.debug("REST request to delete Video : {}", id);
         try {
             Optional<VideoDTO> videoDTO = videoService.findOne(id);
-            if (videoDTO.isPresent() && videoDTO.get().getFilePath() != null) {
+            if (videoDTO.isPresent() && videoDTO.get().getFilePath() != null && !videoDTO.get().getFilePath().startsWith("local://")) {
                 r2StorageService.deleteFile(videoDTO.get().getFilePath());
             }
             videoService.delete(id);
@@ -355,23 +375,25 @@ public class VideoResource {
         VideoDTO video = videoDTO.get();
         String status = video.getStatus();
 
-        // 只有失败状态才能重试
-        if (!"SUBTITLE_FAILED".equals(status) && !"LECTURE_FAILED".equals(status)) {
-            throw new BadRequestAlertException("当前状态不支持重试: " + status, ENTITY_NAME, "invalidstatus");
-        }
-
-        // 更新状态为处理中
-        if ("SUBTITLE_FAILED".equals(status)) {
-            video.setStatus("PROCESSING");
-        } else {
+        if ("LECTURE_FAILED".equals(status)) {
             video.setStatus("GENERATING_LECTURE");
+            videoService.update(video);
+            videoAudioExtractService.retryLectureGenerationAsync(id);
+            return ResponseEntity.ok(video);
         }
-        videoService.update(video);
 
-        // 异步重试
-        videoAudioExtractService.retryProcessAsync(id);
+        if ("SUBTITLE_FAILED".equals(status)) {
+            // 当前实现无法直接重试字幕阶段（原始视频流已释放），直接转换为明确可见的终态
+            video.setStatus("NEED_REUPLOAD");
+            videoService.update(video);
+            return ResponseEntity.ok(video);
+        }
 
-        return ResponseEntity.ok(video);
+        if ("NEED_REUPLOAD".equals(status)) {
+            throw new BadRequestAlertException("该视频需要重新上传，无法重试", ENTITY_NAME, "needreupload");
+        }
+
+        throw new BadRequestAlertException("当前状态不支持重试: " + status, ENTITY_NAME, "invalidstatus");
     }
 
     /**
@@ -568,6 +590,39 @@ public class VideoResource {
     private String getRecentQaIds(Long videoId) {
         var qaList = videoQARepository.findByVideoId(videoId, org.springframework.data.domain.PageRequest.of(0, 10));
         return qaList.getContent().stream().map(qa -> qa.getId().toString()).reduce((a, b) -> a + "," + b).orElse(null);
+    }
+
+    private void saveOrUpdateSubtitle(Long videoId, VideoDTO video, String subtitleContent) {
+        com.mycompany.myapp.service.dto.SubtitleDTO subtitleDTO = new com.mycompany.myapp.service.dto.SubtitleDTO();
+        subtitleDTO.setContent(subtitleContent);
+        subtitleDTO.setVideo(video);
+
+        subtitleService.findByVideoId(videoId).ifPresent(existing -> subtitleDTO.setId(existing.getId()));
+
+        if (subtitleDTO.getId() == null) {
+            subtitleService.save(subtitleDTO);
+            return;
+        }
+        subtitleService.update(subtitleDTO);
+    }
+
+    private void cleanupTempFile(Path tempPath) {
+        if (tempPath == null) {
+            return;
+        }
+
+        try {
+            Files.deleteIfExists(tempPath);
+        } catch (Exception cleanupEx) {
+            LOG.warn("清理临时视频文件失败: {}", tempPath, cleanupEx);
+        }
+    }
+
+    private String getFileExtension(String fileName) {
+        if (fileName != null && fileName.contains(".")) {
+            return fileName.substring(fileName.lastIndexOf("."));
+        }
+        return ".mp4";
     }
 
     /**

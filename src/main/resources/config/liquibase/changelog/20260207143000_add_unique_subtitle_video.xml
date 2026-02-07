@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:ext="http://www.liquibase.org/xml/ns/dbchangelog-ext"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd
+                        http://www.liquibase.org/xml/ns/dbchangelog-ext http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-ext.xsd">
+
+    <!--
+        Enforce one subtitle per video.
+        Keep the earliest subtitle row for each video and remove duplicates first.
+    -->
+    <changeSet id="20260207143000-1" author="codex">
+        <sql>
+            DELETE s1
+            FROM subtitle s1
+            INNER JOIN subtitle s2
+                ON s1.video_id = s2.video_id
+               AND s1.id &gt; s2.id;
+        </sql>
+
+        <addUniqueConstraint
+            tableName="subtitle"
+            columnNames="video_id"
+            constraintName="uk_subtitle__video_id"
+        />
+    </changeSet>
+</databaseChangeLog>

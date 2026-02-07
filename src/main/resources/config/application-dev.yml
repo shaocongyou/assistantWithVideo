@@ -144,21 +144,21 @@ jhipster:
 
 # Cloudflare R2 对象存储配置
 r2:
-  endpoint: https://1d030f9b4ce6ee617313bc33f2f233da.r2.cloudflarestorage.com
-  access-key: 0dd8a6d81e6aa966f56f9e488962a0a6
-  secret-key: 168f0bc267a080076065cedeb9904638b4e4504b68a60c225fe42534c67264e1
-  bucket-name: video
+  endpoint: ${R2_ENDPOINT:https://example-account-id.r2.cloudflarestorage.com}
+  access-key: ${R2_ACCESS_KEY:}
+  secret-key: ${R2_SECRET_KEY:}
+  bucket-name: ${R2_BUCKET_NAME:video}
 
 # SiliconFlow STT 配置
 siliconflow:
-  api-key: sk-zworlcojkbhmkpwfwcglmagfleloggisvlcabbjdbkuohlhy
-  api-url: https://api.siliconflow.cn/v1/audio/transcriptions
-  model: FunAudioLLM/SenseVoiceSmall
+  api-key: ${SILICONFLOW_API_KEY:}
+  api-url: ${SILICONFLOW_API_URL:https://api.siliconflow.cn/v1/audio/transcriptions}
+  model: ${SILICONFLOW_MODEL:FunAudioLLM/SenseVoiceSmall}
 
 # OpenAI 兼容 API 配置（ModelScope - GLM-4）
 openai:
-  api-key: ms-f9364c8b-4616-453b-856b-8b65d23fdc83
-  api-url: https://api-inference.modelscope.cn/v1/chat/completions
-  model: ZhipuAI/GLM-4.7
-  max-tokens: 16384
-  temperature: 0.7
+  api-key: ${OPENAI_API_KEY:}
+  api-url: ${OPENAI_API_URL:https://api-inference.modelscope.cn/v1/chat/completions}
+  model: ${OPENAI_MODEL:ZhipuAI/GLM-4.7}
+  max-tokens: ${OPENAI_MAX_TOKENS:16384}
+  temperature: ${OPENAI_TEMPERATURE:0.7}
