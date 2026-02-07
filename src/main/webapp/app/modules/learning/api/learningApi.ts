@@ -172,6 +172,37 @@ export interface BatchCreateFoldersResponse {
   existing: FileNodeTreeDTO[];
 }
 
+export type DirectoryOptimizeAction = 'CREATE_FOLDER' | 'MOVE' | 'RENAME';
+
+export interface DirectoryOptimizeOperation {
+  action: DirectoryOptimizeAction;
+  nodeId?: number;
+  refId?: string;
+  name?: string;
+  targetParentId?: number | null;
+  targetParentRef?: string;
+  reason?: string;
+}
+
+export interface DirectoryOptimizePlanResponse {
+  summary: string;
+  operations: DirectoryOptimizeOperation[];
+}
+
+export interface DirectoryOptimizeApplyResultItem {
+  action: string;
+  nodeId?: number;
+  success: boolean;
+  message?: string;
+  createdNodeId?: number;
+}
+
+export interface DirectoryOptimizeApplyResponse {
+  successCount: number;
+  failedCount: number;
+  results: DirectoryOptimizeApplyResultItem[];
+}
+
 /**
  * 批量创建文件夹
  * 用于文件夹上传时一次性创建目录结构
@@ -179,6 +210,26 @@ export interface BatchCreateFoldersResponse {
 export const batchCreateFolders = async (folders: FolderInfo[]): Promise<BatchCreateFoldersResponse> => {
   const response = await axios.post<BatchCreateFoldersResponse>(`${API_URL}/file-nodes/batch-folders`, {
     folders,
+  });
+  return response.data;
+};
+
+/**
+ * AI 生成目录优化方案
+ */
+export const generateDirectoryOptimizePlan = async (goal?: string): Promise<DirectoryOptimizePlanResponse> => {
+  const response = await axios.post<DirectoryOptimizePlanResponse>(`${API_URL}/file-nodes/ai-optimize/plan`, {
+    goal,
+  });
+  return response.data;
+};
+
+/**
+ * 应用目录优化方案
+ */
+export const applyDirectoryOptimizePlan = async (operations: DirectoryOptimizeOperation[]): Promise<DirectoryOptimizeApplyResponse> => {
+  const response = await axios.post<DirectoryOptimizeApplyResponse>(`${API_URL}/file-nodes/ai-optimize/apply`, {
+    operations,
   });
   return response.data;
 };

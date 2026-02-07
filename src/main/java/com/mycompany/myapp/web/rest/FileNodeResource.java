@@ -2,11 +2,16 @@ package com.mycompany.myapp.web.rest;
 
 import com.mycompany.myapp.repository.FileNodeRepository;
 import com.mycompany.myapp.security.SecurityUtils;
+import com.mycompany.myapp.service.AiDirectoryOptimizeService;
 import com.mycompany.myapp.service.FileNodeService;
 import com.mycompany.myapp.service.dto.BatchCreateFoldersRequest;
 import com.mycompany.myapp.service.dto.BatchCreateFoldersResponse;
 import com.mycompany.myapp.service.dto.CreateFileRequest;
 import com.mycompany.myapp.service.dto.CreateFolderRequest;
+import com.mycompany.myapp.service.dto.DirectoryOptimizeApplyRequest;
+import com.mycompany.myapp.service.dto.DirectoryOptimizeApplyResponse;
+import com.mycompany.myapp.service.dto.DirectoryOptimizePlanDTO;
+import com.mycompany.myapp.service.dto.DirectoryOptimizeRequest;
 import com.mycompany.myapp.service.dto.FileNodeDTO;
 import com.mycompany.myapp.service.dto.FileNodeTreeDTO;
 import com.mycompany.myapp.service.dto.MoveRequest;
@@ -51,9 +56,16 @@ public class FileNodeResource {
 
     private final FileNodeRepository fileNodeRepository;
 
-    public FileNodeResource(FileNodeService fileNodeService, FileNodeRepository fileNodeRepository) {
+    private final AiDirectoryOptimizeService aiDirectoryOptimizeService;
+
+    public FileNodeResource(
+        FileNodeService fileNodeService,
+        FileNodeRepository fileNodeRepository,
+        AiDirectoryOptimizeService aiDirectoryOptimizeService
+    ) {
         this.fileNodeService = fileNodeService;
         this.fileNodeRepository = fileNodeRepository;
+        this.aiDirectoryOptimizeService = aiDirectoryOptimizeService;
     }
 
     /**
@@ -326,6 +338,30 @@ public class FileNodeResource {
         FileNodeService.BatchCreateFoldersResult result = fileNodeService.batchCreateFolders(folderInfos, currentUser);
 
         BatchCreateFoldersResponse response = new BatchCreateFoldersResponse(result.getCreated(), result.getExisting());
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * {@code POST /file-nodes/ai-optimize/plan} : AI 生成目录优化方案
+     */
+    @PostMapping("/ai-optimize/plan")
+    public ResponseEntity<DirectoryOptimizePlanDTO> generateOptimizePlan(@RequestBody(required = false) DirectoryOptimizeRequest request) {
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+
+        String goal = request != null ? request.getGoal() : null;
+        DirectoryOptimizePlanDTO plan = aiDirectoryOptimizeService.generatePlan(currentUser, goal);
+        return ResponseEntity.ok(plan);
+    }
+
+    /**
+     * {@code POST /file-nodes/ai-optimize/apply} : 应用目录优化方案
+     */
+    @PostMapping("/ai-optimize/apply")
+    public ResponseEntity<DirectoryOptimizeApplyResponse> applyOptimizePlan(@Valid @RequestBody DirectoryOptimizeApplyRequest request) {
+        String currentUser = SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+        DirectoryOptimizeApplyResponse response = aiDirectoryOptimizeService.applyPlan(currentUser, request);
         return ResponseEntity.ok(response);
     }
 }

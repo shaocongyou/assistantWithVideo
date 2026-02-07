@@ -2,11 +2,12 @@ import './FileTree.scss';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Alert } from 'reactstrap';
-import { HiFolderOpen, HiFolderPlus, HiArrowPath } from 'react-icons/hi2';
+import { HiFolderOpen, HiFolderPlus, HiArrowPath, HiSparkles } from 'react-icons/hi2';
 import { getFileTree, deleteFileNode, FileNodeTreeDTO, uploadVideo, batchCreateFolders } from '../../api/learningApi';
 import TreeNode from './TreeNode';
 import { UploadButton } from '../UploadButton/UploadButton';
 import { CreateFolderDialog } from '../CreateFolderDialog/CreateFolderDialog';
+import { AIDirectoryOptimizeDialog } from './AIDirectoryOptimizeDialog';
 import { FileTreeSkeleton } from '../common/Skeleton';
 import { validateFileType } from '../../utils/fileValidation';
 import { scanFromFileList, ScannedFile, ScanResult, getAllFolderPaths } from '../../utils/folderScanner';
@@ -28,6 +29,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
   const [selectedNodeIds, setSelectedNodeIds] = useState<number[]>([]);
   const [lastSelectedNodeId, setLastSelectedNodeId] = useState<number | null>(null);
   const [showCreateFolder, setShowCreateFolder] = useState(false);
+  const [showAiOptimize, setShowAiOptimize] = useState(false);
   const nodesContainerRef = useRef<HTMLDivElement>(null);
 
   // 右键上传相关状态
@@ -496,6 +498,9 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
           我的学习资料
         </span>
         <div className="file-tree__actions">
+          <Button color="link" size="sm" onClick={() => setShowAiOptimize(true)} title="AI 优化目录">
+            <HiSparkles size={18} />
+          </Button>
           <Button color="link" size="sm" onClick={() => setShowCreateFolder(true)} title="新建文件夹">
             <HiFolderPlus size={18} />
           </Button>
@@ -546,6 +551,8 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
         onClose={() => setShowCreateFolder(false)}
         onCreated={handleFolderCreated}
       />
+
+      <AIDirectoryOptimizeDialog isOpen={showAiOptimize} onClose={() => setShowAiOptimize(false)} onApplied={loadFileTree} />
 
       {/* 上传错误提示 */}
       {uploadError && !uploading && (

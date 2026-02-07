@@ -1,0 +1,19 @@
+.ai-directory-optimize-dialog {
+  &__goal {
+    margin-bottom: 1rem;
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+  }
+
+  &__summary {
+    margin-bottom: 0.75rem;
+  }
+
+  &__plan {
+    margin-top: 0.5rem;
+  }
+}
