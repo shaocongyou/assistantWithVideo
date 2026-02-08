@@ -55,8 +55,9 @@ spring:
   servlet:
     multipart:
       enabled: true
-      max-file-size: 500MB # 单个文件最大 500MB
-      max-request-size: 500MB # 整个请求最大 500MB
+      location: G:/assistantWithVideo/tmp # 上传临时文件目录（避免占用 C 盘）
+      max-file-size: ${VIDEO_UPLOAD_MAX_FILE_SIZE:2GB} # 单个文件最大 2GB
+      max-request-size: ${VIDEO_UPLOAD_MAX_REQUEST_SIZE:2GB} # 整个请求最大 2GB
   cloud:
     consul:
       config:

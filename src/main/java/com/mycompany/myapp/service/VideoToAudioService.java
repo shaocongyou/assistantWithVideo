@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import ws.schild.jave.Encoder;
 import ws.schild.jave.EncoderException;
@@ -31,10 +32,13 @@ public class VideoToAudioService {
         new SimpleArgument(ArgType.GLOBAL, attrs -> Stream.of("-loglevel", "error", "-nostats"))
     );
 
+    @Value("${spring.servlet.multipart.location:${java.io.tmpdir}}")
+    private String tempDirectory;
+
     public byte[] extractAudio(byte[] videoData, String originalFileName) throws IOException {
         LOG.info("开始从视频提取音频: {}", originalFileName);
 
-        Path tempVideoPath = Files.createTempFile("video_", getFileExtension(originalFileName));
+        Path tempVideoPath = createTempFileInConfiguredDir("video_", getFileExtension(originalFileName));
         try {
             Files.write(tempVideoPath, videoData);
             return extractAudio(tempVideoPath, originalFileName);
@@ -50,7 +54,7 @@ public class VideoToAudioService {
     public byte[] extractAudio(Path videoPath, String originalFileName) throws IOException {
         LOG.info("开始从视频文件提取音频: {}", originalFileName);
 
-        Path tempAudioPath = Files.createTempFile("audio_", ".mp3");
+        Path tempAudioPath = createTempFileInConfiguredDir("audio_", ".mp3");
 
         try {
             File videoFile = videoPath.toFile();
@@ -91,5 +95,11 @@ public class VideoToAudioService {
             return fileName.substring(fileName.lastIndexOf("."));
         }
         return ".mp4";
+    }
+
+    private Path createTempFileInConfiguredDir(String prefix, String suffix) throws IOException {
+        Path dir = Path.of(tempDirectory);
+        Files.createDirectories(dir);
+        return Files.createTempFile(dir, prefix, suffix);
     }
 }

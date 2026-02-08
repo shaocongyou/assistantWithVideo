@@ -41,6 +41,9 @@ public class VideoResource {
     @Value("${jhipster.clientApp.name}")
     private String applicationName;
 
+    @Value("${spring.servlet.multipart.location:${java.io.tmpdir}}")
+    private String multipartTempLocation;
+
     private final VideoService videoService;
 
     private final VideoRepository videoRepository;
@@ -143,7 +146,9 @@ public class VideoResource {
             if (isLocalDev) {
                 // 本地开发：不上传到 R2，直接处理
                 LOG.info("本地开发模式：跳过 R2 上传，直接提取字幕");
-                localTempVideoPath = Files.createTempFile("video_upload_", getFileExtension(originalFileName));
+                Path tempDir = Path.of(multipartTempLocation);
+                Files.createDirectories(tempDir);
+                localTempVideoPath = Files.createTempFile(tempDir, "video_upload_", getFileExtension(originalFileName));
                 file.transferTo(localTempVideoPath);
                 videoDTO.setFilePath("local://" + originalFileName); // 标记为本地文件
                 videoDTO.setStatus("PROCESSING"); // 开始处理

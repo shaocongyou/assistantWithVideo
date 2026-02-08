@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -24,10 +25,16 @@ public class R2StorageService {
 
     private final MinioClient r2Client;
     private final R2Config r2Config;
+    private final String tempDirectory;
 
-    public R2StorageService(MinioClient r2Client, R2Config r2Config) {
+    public R2StorageService(
+        MinioClient r2Client,
+        R2Config r2Config,
+        @Value("${spring.servlet.multipart.location:${java.io.tmpdir}}") String tempDirectory
+    ) {
         this.r2Client = r2Client;
         this.r2Config = r2Config;
+        this.tempDirectory = tempDirectory;
     }
 
     public String uploadFile(MultipartFile file) throws Exception {
@@ -84,7 +91,9 @@ public class R2StorageService {
 
     public Path downloadFileToTemp(String objectName, String suffix) throws Exception {
         String normalizedSuffix = suffix != null && suffix.startsWith(".") ? suffix : ".tmp";
-        Path tempFile = Files.createTempFile("r2_video_", normalizedSuffix);
+        Path dir = Path.of(tempDirectory);
+        Files.createDirectories(dir);
+        Path tempFile = Files.createTempFile(dir, "r2_video_", normalizedSuffix);
 
         try (InputStream stream = r2Client.getObject(GetObjectArgs.builder().bucket(r2Config.getBucketName()).object(objectName).build())) {
             Files.copy(stream, tempFile, StandardCopyOption.REPLACE_EXISTING);

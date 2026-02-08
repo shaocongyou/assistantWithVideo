@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * 异步视频处理服务
- * 用户上传视频后，异步完成：提取音频 → 上传音频 → 提取字幕 → 生成 AI 讲解
+ * 用户上传视频后，异步完成：提取音频 →（可选）上传音频 → 提取字幕 → 生成 AI 讲解
  */
 @Service
 public class VideoAudioExtractService {
@@ -63,7 +63,7 @@ public class VideoAudioExtractService {
             return;
         }
 
-        processVideoFile(videoId, videoPath, originalFileName, deleteAfterProcess);
+        processVideoFile(videoId, videoPath, originalFileName, deleteAfterProcess, false);
     }
 
     @Async
@@ -73,14 +73,20 @@ public class VideoAudioExtractService {
         Path tempVideoPath = null;
         try {
             tempVideoPath = r2StorageService.downloadFileToTemp(objectName, getFileExtension(originalFileName));
-            processVideoFile(videoId, tempVideoPath, originalFileName, true);
+            processVideoFile(videoId, tempVideoPath, originalFileName, true, true);
         } catch (Exception e) {
             LOG.error("从 R2 拉取视频并处理失败，视频 ID: {}, 对象名: {}", videoId, objectName, e);
             updateVideoStatus(videoId, "SUBTITLE_FAILED");
         }
     }
 
-    private void processVideoFile(Long videoId, Path videoPath, String originalFileName, boolean deleteSourceAfterProcess) {
+    private void processVideoFile(
+        Long videoId,
+        Path videoPath,
+        String originalFileName,
+        boolean deleteSourceAfterProcess,
+        boolean uploadAudioToR2
+    ) {
         LOG.info("开始异步处理视频文件，视频 ID: {}, 路径: {}", videoId, videoPath);
 
         String subtitleContent;
@@ -90,10 +96,14 @@ public class VideoAudioExtractService {
             byte[] audioData = videoToAudioService.extractAudio(videoPath, originalFileName);
             LOG.info("音频提取完成，大小: {} MB", String.format("%.2f", audioData.length / 1024.0 / 1024.0));
 
-            LOG.info("步骤2: 上传音频到 R2...");
             String audioFileName = getAudioFileName(originalFileName);
-            String audioFilePath = r2StorageService.uploadBytes(audioData, audioFileName, "audio/mpeg");
-            LOG.info("音频上传成功: {}", audioFilePath);
+            if (uploadAudioToR2) {
+                LOG.info("步骤2: 上传音频到 R2...");
+                String audioFilePath = r2StorageService.uploadBytes(audioData, audioFileName, "audio/mpeg");
+                LOG.info("音频上传成功: {}", audioFilePath);
+            } else {
+                LOG.info("步骤2: 本地模式，跳过音频上传到 R2");
+            }
 
             LOG.info("步骤3: 开始提取字幕...");
             subtitleContent = sttService.transcribeAudio(audioData, audioFileName);

@@ -38,6 +38,11 @@ spring:
       enabled: false
     livereload:
       enabled: false
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: ${VIDEO_UPLOAD_MAX_FILE_SIZE:2GB}
+      max-request-size: ${VIDEO_UPLOAD_MAX_REQUEST_SIZE:2GB}
   cloud:
     consul:
       discovery:
