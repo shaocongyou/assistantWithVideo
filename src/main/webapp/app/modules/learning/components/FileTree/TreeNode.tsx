@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { HiArrowUpTray, HiChevronDown, HiChevronRight, HiDocument, HiFolder, HiFolderOpen, HiTrash, HiVideoCamera } from 'react-icons/hi2';
 import { FileNodeTreeDTO } from '../../api/learningApi';
 
@@ -15,8 +15,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({ node, level, selectedNodeIds, onNod
   const [isExpanded, setIsExpanded] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [menuSelectionIds, setMenuSelectionIds] = useState<number[]>([]);
-  const [childrenHeight, setChildrenHeight] = useState(0);
-  const childrenRef = useRef<HTMLDivElement>(null);
 
   const isFolder = node.type === 'FOLDER';
   const hasChildren = node.children && node.children.length > 0;
@@ -27,12 +25,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({ node, level, selectedNodeIds, onNod
   const activeSelectionIds = contextMenu ? menuSelectionIds : selectedNodeIds;
   const deleteTargetIds = activeSelectionIds.includes(node.id) ? activeSelectionIds : [node.id];
   const canUploadToCurrentFolder = isFolder && deleteTargetIds.length === 1;
-
-  useEffect(() => {
-    if (childrenRef.current) {
-      setChildrenHeight(childrenRef.current.scrollHeight);
-    }
-  }, [node.children, isExpanded]);
 
   const handleClick = (e: React.MouseEvent) => {
     onNodeInteraction(node, e, 'click');
@@ -132,14 +124,10 @@ const TreeNode: React.FC<TreeNodeProps> = ({ node, level, selectedNodeIds, onNod
         </>
       )}
 
-      {isFolder && hasChildren && (
-        <div
-          ref={childrenRef}
-          className={`tree-node__children ${isExpanded ? 'tree-node__children--expanded' : ''}`}
-          style={{ maxHeight: isExpanded ? `${childrenHeight}px` : '0px' }}
-        >
-          {node.children.map((child, index) => (
-            <div key={child.id} className="tree-node__child-wrapper" style={{ animationDelay: isExpanded ? `${index * 50}ms` : '0ms' }}>
+      {isFolder && hasChildren && isExpanded && (
+        <div className="tree-node__children tree-node__children--expanded">
+          {node.children.map(child => (
+            <div key={child.id} className="tree-node__child-wrapper">
               <TreeNode
                 node={child}
                 level={level + 1}

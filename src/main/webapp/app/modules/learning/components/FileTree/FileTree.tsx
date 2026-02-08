@@ -55,6 +55,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [showAiOptimize, setShowAiOptimize] = useState(false);
   const nodesContainerRef = useRef<HTMLDivElement>(null);
+  const nodesRef = useRef<FileNodeTreeDTO[]>([]);
 
   // 右键上传相关状态
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -82,6 +83,10 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
   useEffect(() => {
     loadFileTree();
   }, []);
+
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
 
   const nodeLookup = useMemo(() => {
     const nodeMap = new Map<number, FileNodeTreeDTO>();
@@ -182,8 +187,15 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getFileTree();
-      setNodes(sortTreeNodes(data));
+      let sortedNodes = sortTreeNodes(await getFileTree());
+
+      // 目录批量调整期间可能出现短暂空树，做一次快速重试避免闪空
+      if (sortedNodes.length === 0 && nodesRef.current.length > 0) {
+        await new Promise(resolve => setTimeout(resolve, 800));
+        sortedNodes = sortTreeNodes(await getFileTree());
+      }
+
+      setNodes(sortedNodes);
     } catch (err) {
       setError('加载文件夹失败');
       console.error('Failed to load file tree:', err);
@@ -532,7 +544,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
         </div>
       </div>
       <div className="file-tree__content">
-        {isLoading && <FileTreeSkeleton count={5} />}
+        {isLoading && nodes.length === 0 && <FileTreeSkeleton count={5} />}
 
         {error && (
           <div className="file-tree__error">
@@ -551,7 +563,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
           </div>
         )}
 
-        {!isLoading && !error && nodes.length > 0 && (
+        {!error && nodes.length > 0 && (
           <div className="file-tree__nodes" ref={nodesContainerRef}>
             {nodes.map(node => (
               <TreeNode
