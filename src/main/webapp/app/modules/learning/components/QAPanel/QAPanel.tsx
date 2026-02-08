@@ -24,21 +24,25 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
+  const [pendingQaId, setPendingQaId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updateSuccess, setUpdateSuccess] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const tempQaIdRef = useRef(-1);
 
   useEffect(() => {
     if (videoId) {
+      setPendingQaId(null);
       loadQAHistory(videoId);
     } else {
       setQaHistory([]);
+      setPendingQaId(null);
     }
   }, [videoId]);
 
   useEffect(() => {
     scrollToBottom();
-  }, [qaHistory]);
+  }, [qaHistory, isAsking]);
 
   useEffect(() => {
     if (updateSuccess) {
@@ -67,16 +71,32 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
     if (!videoId || !inputValue.trim() || isAsking) return;
 
     const question = inputValue.trim();
+    const tempQaId = tempQaIdRef.current--;
+    const optimisticQa = {
+      id: tempQaId,
+      userQuestion: question,
+      aiAnswer: '',
+      video: {
+        id: videoId,
+        title: '',
+      },
+    } as VideoQADTO;
+
+    setQaHistory(prev => [...prev, optimisticQa]);
     setInputValue('');
+    setPendingQaId(tempQaId);
     setIsAsking(true);
     setError(null);
 
     try {
       const result = await askQuestion(videoId, question);
-      setQaHistory(prev => [...prev, result]);
+      setQaHistory(prev => prev.map(qa => (qa.id === tempQaId ? result : qa)));
+      setPendingQaId(null);
     } catch (err) {
       setError('提问失败，请重试');
       setInputValue(question);
+      setQaHistory(prev => prev.filter(qa => qa.id !== tempQaId));
+      setPendingQaId(null);
       console.error('Failed to ask question:', err);
     } finally {
       setIsAsking(false);
@@ -157,7 +177,7 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
             {qaHistory.map(qa => (
               <React.Fragment key={qa.id}>
                 <QAMessage type="user" content={qa.userQuestion} />
-                <QAMessage type="ai" content={qa.aiAnswer} />
+                {qa.aiAnswer?.trim() && <QAMessage type="ai" content={qa.aiAnswer} />}
               </React.Fragment>
             ))}
           </>
