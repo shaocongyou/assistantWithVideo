@@ -11,9 +11,12 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -402,6 +405,96 @@ public class VideoResource {
     }
 
     /**
+     * {@code POST  /videos/:id/regenerate-lecture} : 重新生成单个视频讲稿
+     */
+    @PostMapping("/{id}/regenerate-lecture")
+    @io.swagger.v3.oas.annotations.Operation(summary = "重新生成讲稿", description = "基于已提取字幕，重新异步生成当前视频讲稿")
+    public ResponseEntity<VideoDTO> regenerateLecture(@PathVariable("id") Long id) {
+        LOG.info("REST request to regenerate lecture for Video : {}", id);
+
+        Optional<VideoDTO> videoDTO = videoService.findOne(id);
+        if (videoDTO.isEmpty()) {
+            throw new BadRequestAlertException("视频不存在", ENTITY_NAME, "idnotfound");
+        }
+
+        VideoDTO video = videoDTO.get();
+        if ("GENERATING_LECTURE".equals(video.getStatus())) {
+            return ResponseEntity.ok(video);
+        }
+
+        String subtitleContent = subtitleService.getSubtitleContentByVideoId(id);
+        if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
+            throw new BadRequestAlertException("该视频暂无字幕，无法重新生成讲稿", ENTITY_NAME, "subtitlenotfound");
+        }
+
+        video.setStatus("GENERATING_LECTURE");
+        video = videoService.update(video);
+        videoAudioExtractService.retryLectureGenerationAsync(id);
+        return ResponseEntity.ok(video);
+    }
+
+    /**
+     * {@code POST  /videos/regenerate-empty-lectures} : 批量重生成空讲稿
+     */
+    @PostMapping("/regenerate-empty-lectures")
+    @io.swagger.v3.oas.annotations.Operation(
+        summary = "批量重生成空讲稿",
+        description = "扫描当前用户目录下所有视频，对无讲稿且已有字幕的视频批量触发讲稿重生成"
+    )
+    public ResponseEntity<RegenerateEmptyLecturesResponse> regenerateEmptyLectures() {
+        String currentUser = com.mycompany.myapp.security.SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+
+        LOG.info("REST request to regenerate empty lectures for user : {}", currentUser);
+
+        List<com.mycompany.myapp.service.dto.FileNodeTreeDTO> tree = fileNodeService.getUserFileTree(currentUser);
+        Set<Long> candidateVideoIds = new LinkedHashSet<>();
+        collectVideoIds(tree, candidateVideoIds);
+
+        RegenerateEmptyLecturesResponse response = new RegenerateEmptyLecturesResponse();
+        response.setTotalVideos(candidateVideoIds.size());
+
+        for (Long videoId : candidateVideoIds) {
+            Optional<VideoDTO> videoDTO = videoService.findOne(videoId);
+            if (videoDTO.isEmpty()) {
+                response.setSkippedMissingVideo(response.getSkippedMissingVideo() + 1);
+                continue;
+            }
+
+            VideoDTO video = videoDTO.get();
+            String status = video.getStatus();
+            if ("PROCESSING".equals(status) || "GENERATING_LECTURE".equals(status)) {
+                response.setSkippedInProgress(response.getSkippedInProgress() + 1);
+                continue;
+            }
+
+            if (hasUsableLecture(videoId)) {
+                response.setSkippedHasLecture(response.getSkippedHasLecture() + 1);
+                continue;
+            }
+
+            String subtitleContent = subtitleService.getSubtitleContentByVideoId(videoId);
+            if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
+                response.setSkippedNoSubtitle(response.getSkippedNoSubtitle() + 1);
+                continue;
+            }
+
+            try {
+                video.setStatus("GENERATING_LECTURE");
+                videoService.update(video);
+                videoAudioExtractService.retryLectureGenerationAsync(videoId);
+                response.setTriggered(response.getTriggered() + 1);
+                response.getTriggeredVideoIds().add(videoId);
+            } catch (Exception ex) {
+                LOG.warn("Failed to trigger lecture regeneration for video {}", videoId, ex);
+                response.setSkippedFailedTrigger(response.getSkippedFailedTrigger() + 1);
+            }
+        }
+
+        return ResponseEntity.ok(response);
+    }
+
+    /**
      * {@code POST  /videos/:id/ai-explain} : Generate AI explanation for a video.
      */
     @PostMapping("/{id}/ai-explain")
@@ -597,6 +690,24 @@ public class VideoResource {
         return qaList.getContent().stream().map(qa -> qa.getId().toString()).reduce((a, b) -> a + "," + b).orElse(null);
     }
 
+    private boolean hasUsableLecture(Long videoId) {
+        return lectureService
+            .getLatestLecture(videoId)
+            .map(lecture -> lecture.getContent() != null && !lecture.getContent().trim().isEmpty())
+            .orElse(false);
+    }
+
+    private void collectVideoIds(List<com.mycompany.myapp.service.dto.FileNodeTreeDTO> nodes, Set<Long> videoIds) {
+        for (com.mycompany.myapp.service.dto.FileNodeTreeDTO node : nodes) {
+            if (node.getVideoId() != null) {
+                videoIds.add(node.getVideoId());
+            }
+            if (node.getChildren() != null && !node.getChildren().isEmpty()) {
+                collectVideoIds(node.getChildren(), videoIds);
+            }
+        }
+    }
+
     private void saveOrUpdateSubtitle(Long videoId, VideoDTO video, String subtitleContent) {
         com.mycompany.myapp.service.dto.SubtitleDTO subtitleDTO = new com.mycompany.myapp.service.dto.SubtitleDTO();
         subtitleDTO.setContent(subtitleContent);
@@ -707,6 +818,85 @@ public class VideoResource {
 
         public void setLectureVersion(Integer lectureVersion) {
             this.lectureVersion = lectureVersion;
+        }
+    }
+
+    /**
+     * 批量重生成空讲稿响应
+     */
+    public static class RegenerateEmptyLecturesResponse {
+
+        private int totalVideos;
+        private int triggered;
+        private int skippedHasLecture;
+        private int skippedNoSubtitle;
+        private int skippedInProgress;
+        private int skippedMissingVideo;
+        private int skippedFailedTrigger;
+        private List<Long> triggeredVideoIds = new ArrayList<>();
+
+        public int getTotalVideos() {
+            return totalVideos;
+        }
+
+        public void setTotalVideos(int totalVideos) {
+            this.totalVideos = totalVideos;
+        }
+
+        public int getTriggered() {
+            return triggered;
+        }
+
+        public void setTriggered(int triggered) {
+            this.triggered = triggered;
+        }
+
+        public int getSkippedHasLecture() {
+            return skippedHasLecture;
+        }
+
+        public void setSkippedHasLecture(int skippedHasLecture) {
+            this.skippedHasLecture = skippedHasLecture;
+        }
+
+        public int getSkippedNoSubtitle() {
+            return skippedNoSubtitle;
+        }
+
+        public void setSkippedNoSubtitle(int skippedNoSubtitle) {
+            this.skippedNoSubtitle = skippedNoSubtitle;
+        }
+
+        public int getSkippedInProgress() {
+            return skippedInProgress;
+        }
+
+        public void setSkippedInProgress(int skippedInProgress) {
+            this.skippedInProgress = skippedInProgress;
+        }
+
+        public int getSkippedMissingVideo() {
+            return skippedMissingVideo;
+        }
+
+        public void setSkippedMissingVideo(int skippedMissingVideo) {
+            this.skippedMissingVideo = skippedMissingVideo;
+        }
+
+        public int getSkippedFailedTrigger() {
+            return skippedFailedTrigger;
+        }
+
+        public void setSkippedFailedTrigger(int skippedFailedTrigger) {
+            this.skippedFailedTrigger = skippedFailedTrigger;
+        }
+
+        public List<Long> getTriggeredVideoIds() {
+            return triggeredVideoIds;
+        }
+
+        public void setTriggeredVideoIds(List<Long> triggeredVideoIds) {
+            this.triggeredVideoIds = triggeredVideoIds;
         }
     }
 }
