@@ -167,6 +167,20 @@
     }
   }
 
+  &__processing-card {
+    width: min(560px, 92%);
+    padding: var(--space-8) var(--space-6);
+    border-radius: var(--rounded-xl);
+    border: 1px solid rgba(45, 212, 191, 0.22);
+    background:
+      radial-gradient(circle at top, rgba(45, 212, 191, 0.12), transparent 58%),
+      linear-gradient(180deg, rgba(30, 41, 59, 0.84), rgba(15, 23, 42, 0.9));
+    box-shadow:
+      0 16px 30px rgba(2, 6, 23, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(2px);
+  }
+
   &__no-lecture {
     text-align: center;
     padding: var(--space-12) var(--space-6);

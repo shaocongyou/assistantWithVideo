@@ -240,11 +240,8 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
       <div className="lecture-panel__content">
         {/* 处理中状态 */}
         {isProcessing && !lecture && (
-          <div
-            className="lecture-panel__processing"
-            style={{ minHeight: 'min(460px, calc(100vh - 260px))', display: 'grid', placeItems: 'center' }}
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+          <div className="lecture-panel__processing">
+            <div className="lecture-panel__processing-card">
               <div className="lecture-panel__generating-spinner" />
               <h3>{statusDisplay.text}</h3>
               <p>视频正在自动处理中，请稍候...</p>
