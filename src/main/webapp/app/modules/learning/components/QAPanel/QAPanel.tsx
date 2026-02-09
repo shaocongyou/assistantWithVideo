@@ -28,7 +28,9 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
   const [error, setError] = useState<string | null>(null);
   const [updateSuccess, setUpdateSuccess] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const tempQaIdRef = useRef(-1);
+  const isComposingRef = useRef(false);
 
   useEffect(() => {
     if (videoId) {
@@ -43,6 +45,14 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
   useEffect(() => {
     scrollToBottom();
   }, [qaHistory, isAsking]);
+
+  useEffect(() => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    const nextHeight = Math.min(Math.max(textarea.scrollHeight, 38), 92);
+    textarea.style.height = `${nextHeight}px`;
+  }, [inputValue]);
 
   useEffect(() => {
     if (updateSuccess) {
@@ -103,7 +113,13 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
     }
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isComposingRef.current) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      handleSubmit();
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();
@@ -201,18 +217,34 @@ const QAPanel: React.FC<QAPanelProps> = ({ videoId, onUpdateLecture, isUpdatingL
       </div>
 
       <div className="qa-panel__input">
-        <input
-          type="text"
-          placeholder="输入你的问题..."
-          value={inputValue}
-          onChange={e => setInputValue(e.target.value)}
-          onKeyPress={handleKeyPress}
-          disabled={!videoId || isAsking}
-        />
-        <button onClick={handleSubmit} disabled={!videoId || isAsking || !inputValue.trim()}>
-          <HiPaperAirplane size={16} />
-          {isAsking ? '...' : '发送'}
-        </button>
+        <div className="qa-panel__composer">
+          <textarea
+            ref={inputRef}
+            rows={1}
+            placeholder="输入你的问题..."
+            value={inputValue}
+            onChange={e => setInputValue(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onCompositionStart={() => {
+              isComposingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              isComposingRef.current = false;
+            }}
+            disabled={!videoId || isAsking}
+          />
+          <button
+            className="qa-panel__send-btn"
+            onClick={handleSubmit}
+            disabled={!videoId || isAsking || !inputValue.trim()}
+            aria-label="发送问题"
+            title="发送"
+          >
+            <HiPaperAirplane size={16} />
+            {isAsking ? '...' : '发送'}
+          </button>
+        </div>
+        <div className="qa-panel__input-hint">Enter 发送 · Shift+Enter 换行</div>
       </div>
     </div>
   );
