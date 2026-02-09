@@ -3,7 +3,14 @@ import './FileTree.scss';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Alert } from 'reactstrap';
 import { HiFolderOpen, HiFolderPlus, HiArrowPath, HiSparkles } from 'react-icons/hi2';
-import { getFileTree, deleteFileNode, FileNodeTreeDTO, uploadVideo, batchCreateFolders } from '../../api/learningApi';
+import {
+  getFileTree,
+  deleteFileNode,
+  FileNodeTreeDTO,
+  uploadVideo,
+  batchCreateFolders,
+  regenerateEmptyLectures,
+} from '../../api/learningApi';
 import TreeNode from './TreeNode';
 import { UploadButton } from '../UploadButton/UploadButton';
 import { CreateFolderDialog } from '../CreateFolderDialog/CreateFolderDialog';
@@ -18,6 +25,7 @@ import { BatchProgress, BatchFileStatus, UploadStatus } from '../BatchProgress/B
 
 interface FileTreeProps {
   onVideoSelect: (videoId: number) => void;
+  onRegenerateEmptyLecturesTriggered?: () => void;
 }
 
 const nameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -44,7 +52,7 @@ const sortTreeNodes = (items: FileNodeTreeDTO[]): FileNodeTreeDTO[] => {
     .sort(compareTreeNode);
 };
 
-const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
+const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLecturesTriggered }) => {
   const [nodes, setNodes] = useState<FileNodeTreeDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +62,7 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
   const [lastSelectedNodeId, setLastSelectedNodeId] = useState<number | null>(null);
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [showAiOptimize, setShowAiOptimize] = useState(false);
+  const [isRegeneratingEmptyLectures, setIsRegeneratingEmptyLectures] = useState(false);
   const nodesContainerRef = useRef<HTMLDivElement>(null);
   const nodesRef = useRef<FileNodeTreeDTO[]>([]);
 
@@ -210,6 +219,37 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
 
   const handleFolderCreated = () => {
     loadFileTree();
+  };
+
+  const handleRegenerateEmptyLectures = async () => {
+    if (isRegeneratingEmptyLectures) return;
+
+    setIsRegeneratingEmptyLectures(true);
+    try {
+      const result = await regenerateEmptyLectures();
+      const summary = [
+        `已扫描视频: ${result.totalVideos}`,
+        `已触发重生成: ${result.triggered}`,
+        `跳过(已有讲稿): ${result.skippedHasLecture}`,
+        `跳过(无字幕): ${result.skippedNoSubtitle}`,
+        `跳过(处理中): ${result.skippedInProgress}`,
+        `跳过(视频缺失): ${result.skippedMissingVideo}`,
+      ];
+      if (result.skippedFailedTrigger > 0) {
+        summary.push(`触发失败: ${result.skippedFailedTrigger}`);
+      }
+
+      window.alert(summary.join('\n'));
+
+      if (result.triggered > 0) {
+        onRegenerateEmptyLecturesTriggered?.();
+      }
+    } catch (err) {
+      console.error('Failed to regenerate empty lectures:', err);
+      window.alert('批量重生成失败，请稍后重试');
+    } finally {
+      setIsRegeneratingEmptyLectures(false);
+    }
   };
 
   const getTopLevelNodeIds = (nodeIds: number[]) => {
@@ -534,6 +574,15 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect }) => {
           我的学习资料
         </span>
         <div className="file-tree__actions">
+          <Button
+            color="link"
+            size="sm"
+            onClick={handleRegenerateEmptyLectures}
+            title="批量重生成空讲稿"
+            disabled={isRegeneratingEmptyLectures}
+          >
+            <HiArrowPath size={18} className={isRegeneratingEmptyLectures ? 'file-tree__action-icon--spinning' : ''} />
+          </Button>
           <Button color="link" size="sm" onClick={() => setShowAiOptimize(true)} title="AI 优化目录">
             <HiSparkles size={18} />
           </Button>

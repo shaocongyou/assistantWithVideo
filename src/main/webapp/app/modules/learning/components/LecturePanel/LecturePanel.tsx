@@ -2,12 +2,13 @@ import './LecturePanel.scss';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { HiBookOpen, HiVideoCamera, HiDocumentText, HiSparkles, HiArrowPath, HiClock, HiExclamationCircle } from 'react-icons/hi2';
+import { HiBookOpen, HiVideoCamera, HiDocumentText, HiArrowPath, HiClock, HiExclamationCircle } from 'react-icons/hi2';
 import {
   getVideo,
   getLecturesByVideoId,
   generateLecture,
   retryVideoProcess,
+  regenerateLectureForVideo,
   getStatusDisplay,
   VideoDTO,
   LectureDTO,
@@ -33,6 +34,7 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
   const [generateStep, setGenerateStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
+  const [isRegeneratingLecture, setIsRegeneratingLecture] = useState(false);
 
   const loadVideoAndLecture = useCallback(async (id: number, showLoading = true) => {
     if (showLoading) setIsLoading(true);
@@ -118,6 +120,22 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
       console.error('Failed to retry process:', err);
     } finally {
       setIsRetrying(false);
+    }
+  };
+
+  const handleRegenerateLecture = async () => {
+    if (!videoId || isRegeneratingLecture) return;
+    setIsRegeneratingLecture(true);
+    setError(null);
+    try {
+      await regenerateLectureForVideo(videoId);
+      await loadVideoAndLecture(videoId, false);
+      onLectureUpdate();
+    } catch (err) {
+      setError('重新生成讲稿失败，请稍后再试');
+      console.error('Failed to regenerate lecture:', err);
+    } finally {
+      setIsRegeneratingLecture(false);
     }
   };
 
@@ -246,7 +264,20 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
               {video?.status === 'LECTURE_FAILED' && '讲解生成过程中出现问题，可尝试重试一次'}
               {video?.status === 'NEED_REUPLOAD' && '当前视频需要重新上传后才能继续生成字幕和讲稿'}
             </p>
-            {statusDisplay.canRetry && (
+            {video?.status === 'LECTURE_FAILED' && (
+              <button className="lecture-panel__retry-btn" onClick={handleRegenerateLecture} disabled={isRegeneratingLecture}>
+                {isRegeneratingLecture ? (
+                  <>
+                    <HiClock size={18} /> 提交中...
+                  </>
+                ) : (
+                  <>
+                    <HiArrowPath size={18} /> 重新生成讲稿
+                  </>
+                )}
+              </button>
+            )}
+            {video?.status !== 'LECTURE_FAILED' && statusDisplay.canRetry && (
               <button className="lecture-panel__retry-btn" onClick={handleRetryProcess} disabled={isRetrying}>
                 {isRetrying ? (
                   <>
@@ -283,8 +314,8 @@ const LecturePanel: React.FC<LecturePanelProps> = ({ videoId, onLectureUpdate })
                 </span>
                 <h3>该视频暂无讲稿</h3>
                 <p>AI 将根据视频字幕为你生成清晰易懂的学习讲稿</p>
-                <button className="lecture-panel__generate-btn" onClick={handleGenerateLecture}>
-                  <HiSparkles size={18} /> 让 AI 生成讲稿
+                <button className="lecture-panel__generate-btn" onClick={handleRegenerateLecture} disabled={isRegeneratingLecture}>
+                  <HiArrowPath size={18} /> {isRegeneratingLecture ? '提交中...' : '重新生成讲稿'}
                 </button>
               </>
             )}

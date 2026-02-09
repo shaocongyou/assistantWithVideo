@@ -246,6 +246,33 @@ export const retryVideoProcess = async (videoId: number): Promise<VideoDTO> => {
 };
 
 /**
+ * 重新生成单个视频讲稿
+ */
+export const regenerateLectureForVideo = async (videoId: number): Promise<VideoDTO> => {
+  const response = await axios.post<VideoDTO>(`${API_URL}/videos/${videoId}/regenerate-lecture`);
+  return response.data;
+};
+
+export interface RegenerateEmptyLecturesResponse {
+  totalVideos: number;
+  triggered: number;
+  skippedHasLecture: number;
+  skippedNoSubtitle: number;
+  skippedInProgress: number;
+  skippedMissingVideo: number;
+  skippedFailedTrigger: number;
+  triggeredVideoIds: number[];
+}
+
+/**
+ * 批量重生成当前用户目录中的空讲稿
+ */
+export const regenerateEmptyLectures = async (): Promise<RegenerateEmptyLecturesResponse> => {
+  const response = await axios.post<RegenerateEmptyLecturesResponse>(`${API_URL}/videos/regenerate-empty-lectures`);
+  return response.data;
+};
+
+/**
  * 视频处理状态
  */
 export type VideoProcessStatus =

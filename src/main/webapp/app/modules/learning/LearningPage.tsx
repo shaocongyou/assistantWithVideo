@@ -146,7 +146,7 @@ export const LearningPage = () => {
     <div className="learning-page">
       {isFileTreeVisible && (
         <div className="learning-page__file-tree" style={{ width: `${fileTreeWidth}px` }}>
-          <FileTree onVideoSelect={handleVideoSelect} />
+          <FileTree onVideoSelect={handleVideoSelect} onRegenerateEmptyLecturesTriggered={() => setLectureRefreshKey(prev => prev + 1)} />
         </div>
       )}
 
