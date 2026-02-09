@@ -22,6 +22,49 @@
     }
   }
 
+  .dropdown-menu {
+    --bs-dropdown-bg: #14243a;
+    --bs-dropdown-border-color: #2f4b6c;
+    --bs-dropdown-link-color: #e2e8f0;
+    --bs-dropdown-link-hover-color: #f8fafc;
+    --bs-dropdown-link-hover-bg: rgba(45, 212, 191, 0.18);
+    --bs-dropdown-link-active-bg: rgba(45, 212, 191, 0.26);
+    --bs-dropdown-link-active-color: #ffffff;
+
+    margin-top: 6px;
+    min-width: 152px;
+    padding: 6px;
+    background-color: var(--bs-dropdown-bg) !important;
+    border: 1px solid var(--bs-dropdown-border-color) !important;
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--bs-dropdown-link-color);
+    background: transparent;
+    border-radius: 8px;
+    font-size: 13px;
+    padding: 8px 10px;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
+
+    &:hover,
+    &:focus {
+      color: var(--bs-dropdown-link-hover-color);
+      background: var(--bs-dropdown-link-hover-bg);
+    }
+
+    &:active {
+      color: var(--bs-dropdown-link-active-color);
+      background: var(--bs-dropdown-link-active-bg);
+    }
+  }
+
   .upload-error,
   .upload-warning {
     font-size: 0.85rem;
