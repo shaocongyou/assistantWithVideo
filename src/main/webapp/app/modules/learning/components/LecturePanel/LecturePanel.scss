@@ -144,6 +144,29 @@
     }
   }
 
+  &__processing {
+    min-height: min(460px, calc(100vh - 260px));
+    padding: var(--space-8) var(--space-6);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+
+    h3 {
+      margin: 0 0 var(--space-2);
+      font-size: var(--text-xl);
+      color: var(--color-text-primary);
+      font-family: var(--font-heading);
+    }
+
+    p {
+      margin: 0 0 var(--space-4);
+      color: var(--color-text-secondary);
+      font-size: var(--text-base);
+    }
+  }
+
   &__no-lecture {
     text-align: center;
     padding: var(--space-12) var(--space-6);
