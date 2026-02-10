@@ -4,6 +4,7 @@ export interface IVideoQA {
   id?: number;
   userQuestion?: string;
   aiAnswer?: string | null;
+  imageUrls?: string[] | null;
   video?: IVideo;
 }
 

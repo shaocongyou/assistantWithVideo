@@ -34,6 +34,11 @@ public class VideoQA implements Serializable {
     @org.springframework.data.elasticsearch.annotations.Field(type = org.springframework.data.elasticsearch.annotations.FieldType.Text)
     private String aiAnswer;
 
+    @Lob
+    @Column(name = "image_urls")
+    @org.springframework.data.elasticsearch.annotations.Field(type = org.springframework.data.elasticsearch.annotations.FieldType.Text)
+    private String imageUrls;
+
     @ManyToOne(optional = false)
     @NotNull
     @JsonIgnoreProperties(value = { "videoQAS", "subtitles", "lectures" }, allowSetters = true)
@@ -80,6 +85,19 @@ public class VideoQA implements Serializable {
         this.aiAnswer = aiAnswer;
     }
 
+    public String getImageUrls() {
+        return this.imageUrls;
+    }
+
+    public VideoQA imageUrls(String imageUrls) {
+        this.setImageUrls(imageUrls);
+        return this;
+    }
+
+    public void setImageUrls(String imageUrls) {
+        this.imageUrls = imageUrls;
+    }
+
     public Video getVideo() {
         return this.video;
     }
@@ -119,6 +137,7 @@ public class VideoQA implements Serializable {
             "id=" + getId() +
             ", userQuestion='" + getUserQuestion() + "'" +
             ", aiAnswer='" + getAiAnswer() + "'" +
+            ", imageUrls='" + getImageUrls() + "'" +
             "}";
     }
 }

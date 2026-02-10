@@ -56,6 +56,7 @@ export interface VideoQADTO {
   id: number;
   userQuestion: string;
   aiAnswer: string;
+  imageUrls?: string[];
   video: VideoDTO;
 }
 
@@ -107,12 +108,25 @@ export const getQAsByVideoId = async (videoId: number): Promise<VideoQADTO[]> =>
   return response.data;
 };
 
-export const askQuestion = async (videoId: number, question: string): Promise<VideoQADTO> => {
+export const askQuestion = async (videoId: number, question: string, imageUrls: string[] = []): Promise<VideoQADTO> => {
   const response = await axios.post<VideoQADTO>(`${API_URL}/video-qas/ask`, {
     videoId,
     userQuestion: question,
+    imageUrls,
   });
   return response.data;
+};
+
+export const uploadQaImage = async (videoId: number, file: File): Promise<string> => {
+  const formData = new FormData();
+  formData.append('videoId', String(videoId));
+  formData.append('file', file);
+  const response = await axios.post<{ imageUrl: string }>(`${API_URL}/video-qas/images/upload`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return response.data.imageUrl;
 };
 
 // ==================== 上传 API ====================

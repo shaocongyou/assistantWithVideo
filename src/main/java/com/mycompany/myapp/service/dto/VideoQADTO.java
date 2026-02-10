@@ -3,6 +3,7 @@ package com.mycompany.myapp.service.dto;
 import jakarta.persistence.Lob;
 import jakarta.validation.constraints.*;
 import java.io.Serializable;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -18,6 +19,8 @@ public class VideoQADTO implements Serializable {
 
     @Lob
     private String aiAnswer;
+
+    private List<String> imageUrls;
 
     @NotNull
     private VideoDTO video;
@@ -44,6 +47,14 @@ public class VideoQADTO implements Serializable {
 
     public void setAiAnswer(String aiAnswer) {
         this.aiAnswer = aiAnswer;
+    }
+
+    public List<String> getImageUrls() {
+        return imageUrls;
+    }
+
+    public void setImageUrls(List<String> imageUrls) {
+        this.imageUrls = imageUrls;
     }
 
     public VideoDTO getVideo() {
@@ -82,6 +93,7 @@ public class VideoQADTO implements Serializable {
             "id=" + getId() +
             ", userQuestion='" + getUserQuestion() + "'" +
             ", aiAnswer='" + getAiAnswer() + "'" +
+            ", imageUrls=" + getImageUrls() +
             ", video=" + getVideo() +
             "}";
     }
