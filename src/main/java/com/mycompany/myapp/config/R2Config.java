@@ -19,6 +19,7 @@ public class R2Config {
     private String accessKey;
     private String secretKey;
     private String bucketName;
+    private String imageBucketName;
 
     @Bean
     @ConditionalOnExpression(
@@ -71,5 +72,17 @@ public class R2Config {
 
     public void setBucketName(String bucketName) {
         this.bucketName = bucketName;
+    }
+
+    public String getImageBucketName() {
+        return imageBucketName;
+    }
+
+    public void setImageBucketName(String imageBucketName) {
+        this.imageBucketName = imageBucketName;
+    }
+
+    public String getImageBucketNameOrDefault() {
+        return StringUtils.hasText(imageBucketName) ? imageBucketName : bucketName;
     }
 }

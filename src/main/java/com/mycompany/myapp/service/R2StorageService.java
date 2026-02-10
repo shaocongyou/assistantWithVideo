@@ -39,35 +39,46 @@ public class R2StorageService {
 
     public String uploadFile(MultipartFile file) throws Exception {
         String bucketName = r2Config.getBucketName();
+        return uploadFileToBucket(file, bucketName, null);
+    }
+
+    public String uploadFileToBucket(MultipartFile file, String bucketName, String objectName) throws Exception {
         String originalFilename = file.getOriginalFilename();
         long fileSize = file.getSize();
 
         log.info("开始上传文件到 R2: {} (大小: {} MB)", originalFilename, String.format("%.2f", fileSize / 1024.0 / 1024.0));
         ensureBucketExists(bucketName);
 
-        String extension = originalFilename != null && originalFilename.contains(".")
-            ? originalFilename.substring(originalFilename.lastIndexOf("."))
-            : "";
-        String objectName = UUID.randomUUID().toString() + extension;
+        String finalObjectName = objectName;
+        if (finalObjectName == null || finalObjectName.isBlank()) {
+            String extension = originalFilename != null && originalFilename.contains(".")
+                ? originalFilename.substring(originalFilename.lastIndexOf("."))
+                : "";
+            finalObjectName = UUID.randomUUID().toString() + extension;
+        }
 
         r2Client.putObject(
             PutObjectArgs.builder()
                 .bucket(bucketName)
-                .object(objectName)
+                .object(finalObjectName)
                 .stream(file.getInputStream(), file.getSize(), -1)
                 .contentType(file.getContentType())
                 .build()
         );
 
-        log.info("文件上传成功: {} -> {}", originalFilename, objectName);
-        return objectName;
+        log.info("文件上传成功: {} -> bucket={}, object={}", originalFilename, bucketName, finalObjectName);
+        return finalObjectName;
     }
 
     public String getFileUrl(String objectName) throws Exception {
+        return getFileUrl(r2Config.getBucketName(), objectName);
+    }
+
+    public String getFileUrl(String bucketName, String objectName) throws Exception {
         return r2Client.getPresignedObjectUrl(
             GetPresignedObjectUrlArgs.builder()
                 .method(io.minio.http.Method.GET)
-                .bucket(r2Config.getBucketName())
+                .bucket(bucketName)
                 .object(objectName)
                 .expiry(7 * 24 * 60 * 60)
                 .build()
@@ -131,6 +142,10 @@ public class R2StorageService {
 
         log.info("字节数据上传成功: {} -> {}", fileName, objectName);
         return objectName;
+    }
+
+    public String getImageBucketName() {
+        return r2Config.getImageBucketNameOrDefault();
     }
 
     private void ensureBucketExists(String bucketName) throws Exception {

@@ -10,7 +10,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -19,8 +21,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import tech.jhipster.web.util.HeaderUtil;
 import tech.jhipster.web.util.PaginationUtil;
@@ -65,6 +69,29 @@ public class VideoQAResource {
         return ResponseEntity.created(new URI("/api/video-qas/" + result.getId()))
             .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, ENTITY_NAME, result.getId().toString()))
             .body(result);
+    }
+
+    /**
+     * {@code POST /video-qas/images/upload} : 上传问答图片到 R2，并返回可访问 URL
+     */
+    @PostMapping(value = "/images/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadQuestionImage(
+        @RequestParam("videoId") Long videoId,
+        @RequestParam("file") MultipartFile file
+    ) {
+        LOG.debug("REST request to upload question image, videoId={}, file={}", videoId, file != null ? file.getOriginalFilename() : null);
+        String currentUser = com.mycompany.myapp.security.SecurityUtils.getCurrentUserLogin()
+            .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
+
+        try {
+            String imageUrl = videoQAService.uploadQuestionImage(videoId, file, currentUser);
+            Map<String, String> payload = new HashMap<>();
+            payload.put("imageUrl", imageUrl);
+            return ResponseEntity.ok(payload);
+        } catch (Exception e) {
+            LOG.error("Failed to upload QA image, videoId={}", videoId, e);
+            throw new BadRequestAlertException("Failed to upload image: " + e.getMessage(), ENTITY_NAME, "imageuploadfailed");
+        }
     }
 
     /**

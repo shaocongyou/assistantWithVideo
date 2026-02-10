@@ -1,5 +1,6 @@
 package com.mycompany.myapp.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mycompany.myapp.domain.Video;
 import com.mycompany.myapp.domain.VideoQA;
 import com.mycompany.myapp.repository.VideoQARepository;
@@ -8,7 +9,13 @@ import com.mycompany.myapp.repository.search.VideoQASearchRepository;
 import com.mycompany.myapp.service.dto.AskQuestionRequest;
 import com.mycompany.myapp.service.dto.VideoQADTO;
 import com.mycompany.myapp.service.mapper.VideoQAMapper;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +23,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Service Implementation for managing {@link com.mycompany.myapp.domain.VideoQA}.
@@ -25,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class VideoQAService {
 
     private static final Logger LOG = LoggerFactory.getLogger(VideoQAService.class);
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final VideoQARepository videoQARepository;
 
@@ -43,6 +53,9 @@ public class VideoQAService {
 
     @Autowired
     private com.mycompany.myapp.repository.LectureRepository lectureRepository;
+
+    @Autowired
+    private R2StorageService r2StorageService;
 
     public VideoQAService(
         VideoQARepository videoQARepository,
@@ -175,12 +188,14 @@ public class VideoQAService {
             .findById(request.getVideoId())
             .orElseThrow(() -> new RuntimeException("Video not found with id: " + request.getVideoId()));
 
-        String aiAnswer = generateAiAnswer(video, request.getUserQuestion());
+        List<String> normalizedImageUrls = normalizeImageUrls(request.getImageUrls());
+        String aiAnswer = generateAiAnswer(video, request.getUserQuestion(), normalizedImageUrls);
 
         VideoQA videoQA = new VideoQA();
         videoQA.setVideo(video);
         videoQA.setUserQuestion(request.getUserQuestion());
         videoQA.setAiAnswer(aiAnswer);
+        videoQA.setImageUrls(imageUrlsToJson(normalizedImageUrls));
 
         videoQA = videoQARepository.save(videoQA);
         videoQASearchRepository.index(videoQA);
@@ -189,8 +204,47 @@ public class VideoQAService {
         return videoQAMapper.toDto(videoQA);
     }
 
-    private String generateAiAnswer(Video video, String userQuestion) {
-        LOG.debug("Generating AI answer for video: {}, question: {}", video.getId(), userQuestion);
+    public String uploadQuestionImage(Long videoId, MultipartFile file, String userLogin) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("图片文件不能为空");
+        }
+        if (!StringUtils.hasText(file.getContentType()) || !file.getContentType().startsWith("image/")) {
+            throw new IllegalArgumentException("仅支持图片类型文件");
+        }
+        if (file.getSize() > 10 * 1024 * 1024L) {
+            throw new IllegalArgumentException("图片大小不能超过 10MB");
+        }
+
+        Video video = videoRepository.findById(videoId).orElseThrow(() -> new RuntimeException("Video not found with id: " + videoId));
+
+        String safeUser = sanitizePathSegment(userLogin);
+        String safeTopic = sanitizePathSegment(video.getTitle());
+        String extension = resolveImageExtension(file);
+        String objectName =
+            safeUser +
+            "/" +
+            safeTopic +
+            "/" +
+            DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(LocalDateTime.now()) +
+            "_" +
+            UUID.randomUUID().toString().substring(0, 8) +
+            extension;
+
+        String imageBucket = r2StorageService.getImageBucketName();
+        String uploadedObject = r2StorageService.uploadFileToBucket(file, imageBucket, objectName);
+        String imageUrl = r2StorageService.getFileUrl(imageBucket, uploadedObject);
+
+        LOG.info("问答图片上传成功: videoId={}, bucket={}, object={}", videoId, imageBucket, uploadedObject);
+        return imageUrl;
+    }
+
+    private String generateAiAnswer(Video video, String userQuestion, List<String> imageUrls) {
+        LOG.debug(
+            "Generating AI answer for video: {}, question: {}, images: {}",
+            video.getId(),
+            userQuestion,
+            imageUrls == null ? 0 : imageUrls.size()
+        );
 
         String subtitleContent = subtitleService.getSubtitleContentByVideoId(video.getId());
         if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
@@ -201,12 +255,77 @@ public class VideoQAService {
         LOG.debug("Built system prompt, length: {} chars", systemPrompt.length());
 
         try {
-            String aiAnswer = openAIService.chat(userQuestion, systemPrompt);
+            String normalizedQuestion = StringUtils.hasText(userQuestion) ? userQuestion : "请结合这张图片说明重点内容。";
+            String aiAnswer;
+            if (imageUrls != null && imageUrls.stream().anyMatch(StringUtils::hasText)) {
+                aiAnswer = openAIService.chatWithVision(normalizedQuestion, systemPrompt, imageUrls);
+            } else {
+                aiAnswer = openAIService.chat(normalizedQuestion, systemPrompt);
+            }
             LOG.info("AI answer generated successfully for video: {}", video.getId());
             return aiAnswer;
         } catch (Exception e) {
             LOG.error("Failed to generate AI answer for video: {}", video.getId(), e);
             return "抱歉，AI 回答生成失败: " + e.getMessage();
+        }
+    }
+
+    private String sanitizePathSegment(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "unknown";
+        }
+        String sanitized = value
+            .trim()
+            .replaceAll("[\\\\/:*?\"<>|\\s]+", "_")
+            .replaceAll("[^\\p{L}\\p{N}_\\-\\.]", "_")
+            .replaceAll("_+", "_");
+        sanitized = sanitized.replaceAll("^_+|_+$", "");
+        return sanitized.isEmpty() ? "unknown" : sanitized;
+    }
+
+    private String resolveImageExtension(MultipartFile file) {
+        String name = file.getOriginalFilename();
+        if (StringUtils.hasText(name) && name.contains(".")) {
+            String ext = name.substring(name.lastIndexOf(".")).toLowerCase();
+            if (ext.matches("\\.(jpg|jpeg|png|gif|webp|bmp)")) {
+                return ext;
+            }
+        }
+        String contentType = file.getContentType();
+        if (contentType == null) {
+            return ".jpg";
+        }
+        return switch (contentType.toLowerCase()) {
+            case "image/png" -> ".png";
+            case "image/gif" -> ".gif";
+            case "image/webp" -> ".webp";
+            case "image/bmp" -> ".bmp";
+            default -> ".jpg";
+        };
+    }
+
+    private List<String> normalizeImageUrls(List<String> imageUrls) {
+        if (imageUrls == null || imageUrls.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return imageUrls
+            .stream()
+            .filter(StringUtils::hasText)
+            .map(String::trim)
+            .filter(url -> url.startsWith("http://") || url.startsWith("https://"))
+            .distinct()
+            .collect(Collectors.toList());
+    }
+
+    private String imageUrlsToJson(List<String> imageUrls) {
+        if (imageUrls == null || imageUrls.isEmpty()) {
+            return null;
+        }
+        try {
+            return OBJECT_MAPPER.writeValueAsString(imageUrls);
+        } catch (Exception e) {
+            LOG.warn("Failed to serialize image URLs, count={}", imageUrls.size(), e);
+            return null;
         }
     }
 

@@ -1,6 +1,7 @@
 package com.mycompany.myapp.service.dto;
 
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 
 /**
  * 提问请求 DTO
@@ -13,6 +14,8 @@ public class AskQuestionRequest {
 
     @NotNull
     private String userQuestion;
+
+    private List<String> imageUrls;
 
     public Long getVideoId() {
         return videoId;
@@ -30,6 +33,14 @@ public class AskQuestionRequest {
         this.userQuestion = userQuestion;
     }
 
+    public List<String> getImageUrls() {
+        return imageUrls;
+    }
+
+    public void setImageUrls(List<String> imageUrls) {
+        this.imageUrls = imageUrls;
+    }
+
     @Override
     public String toString() {
         return (
@@ -38,7 +49,8 @@ public class AskQuestionRequest {
             videoId +
             ", userQuestion='" +
             (userQuestion != null ? userQuestion.substring(0, Math.min(50, userQuestion.length())) + "..." : null) +
-            "'" +
+            "', imageCount=" +
+            (imageUrls == null ? 0 : imageUrls.size()) +
             "}"
         );
     }

@@ -12,6 +12,7 @@ import okhttp3.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 /**
  * OpenAI 兼容 API 服务
@@ -66,6 +67,56 @@ public class OpenAIService {
         throws IOException {
         LOG.info("调用 AI API: model={}, messages={}, thinking={}", model, messages.size(), enableThinking);
 
+        ObjectNode requestBody = buildBaseRequestBody(model, maxTokens, temperature, enableThinking);
+
+        ArrayNode messagesArray = requestBody.putArray("messages");
+        for (Message msg : messages) {
+            ObjectNode msgNode = messagesArray.addObject();
+            msgNode.put("role", msg.getRole());
+            msgNode.put("content", msg.getContent());
+        }
+
+        return executeChatRequest(requestBody);
+    }
+
+    /**
+     * 图文问答（OpenAI 兼容 message content array 格式）
+     */
+    public String chatWithVision(String userMessage, String systemPrompt, List<String> imageUrls) throws IOException {
+        ObjectNode requestBody = buildBaseRequestBody(config.getModel(), config.getMaxTokens(), config.getTemperature(), false);
+        ArrayNode messagesArray = requestBody.putArray("messages");
+
+        if (StringUtils.hasText(systemPrompt)) {
+            ObjectNode systemNode = messagesArray.addObject();
+            systemNode.put("role", "system");
+            systemNode.put("content", systemPrompt);
+        }
+
+        ObjectNode userNode = messagesArray.addObject();
+        userNode.put("role", "user");
+        ArrayNode contentArray = userNode.putArray("content");
+
+        ObjectNode textPart = contentArray.addObject();
+        textPart.put("type", "text");
+        textPart.put("text", userMessage);
+
+        if (imageUrls != null) {
+            for (String imageUrl : imageUrls) {
+                if (!StringUtils.hasText(imageUrl)) {
+                    continue;
+                }
+                ObjectNode imagePart = contentArray.addObject();
+                imagePart.put("type", "image_url");
+                ObjectNode imageUrlNode = imagePart.putObject("image_url");
+                imageUrlNode.put("url", imageUrl);
+            }
+        }
+
+        LOG.info("调用 AI 图文问答: images={}", imageUrls == null ? 0 : imageUrls.size());
+        return executeChatRequest(requestBody);
+    }
+
+    private ObjectNode buildBaseRequestBody(String model, int maxTokens, double temperature, boolean enableThinking) {
         ObjectNode requestBody = objectMapper.createObjectNode();
         requestBody.put("model", model);
         requestBody.put("max_tokens", maxTokens);
@@ -77,14 +128,10 @@ public class OpenAIService {
             ObjectNode chatTemplateKwargs = requestBody.putObject("chat_template_kwargs");
             chatTemplateKwargs.put("thinking", true);
         }
+        return requestBody;
+    }
 
-        ArrayNode messagesArray = requestBody.putArray("messages");
-        for (Message msg : messages) {
-            ObjectNode msgNode = messagesArray.addObject();
-            msgNode.put("role", msg.getRole());
-            msgNode.put("content", msg.getContent());
-        }
-
+    private String executeChatRequest(ObjectNode requestBody) throws IOException {
         String jsonBody = objectMapper.writeValueAsString(requestBody);
         LOG.debug("请求体: {}", jsonBody);
 
