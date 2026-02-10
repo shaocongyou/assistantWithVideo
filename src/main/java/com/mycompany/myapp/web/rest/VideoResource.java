@@ -1,5 +1,7 @@
 package com.mycompany.myapp.web.rest;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mycompany.myapp.domain.VideoQA;
 import com.mycompany.myapp.repository.VideoRepository;
 import com.mycompany.myapp.service.VideoService;
 import com.mycompany.myapp.service.dto.VideoDTO;
@@ -12,16 +14,20 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -38,6 +44,10 @@ import tech.jhipster.web.util.ResponseUtil;
 public class VideoResource {
 
     private static final Logger LOG = LoggerFactory.getLogger(VideoResource.class);
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final int UPDATE_QA_FETCH_SIZE = 30;
+    private static final int IMAGE_QA_HIGHLIGHT_MAX = 3;
+    private static final int ANSWER_SUMMARY_MAX_LENGTH = 900;
 
     private static final String ENTITY_NAME = "assistantWithVideoVideo";
 
@@ -544,8 +554,29 @@ public class VideoResource {
                 sourceType = com.mycompany.myapp.domain.enumeration.LectureSourceType.SUBTITLE;
             }
 
-            LOG.info("调用 AI 生成讲解，模式: {}, 提示词: {}", isUpdateFromQA ? "更新" : "首次生成", userPrompt);
-            String aiExplanation = openAIService.chat(userPrompt, systemPrompt);
+            List<String> recentQaImageUrls = isUpdateFromQA ? getRecentQaImageUrls(id) : Collections.emptyList();
+            String effectiveUserPrompt = userPrompt;
+            if (isUpdateFromQA && !recentQaImageUrls.isEmpty()) {
+                effectiveUserPrompt =
+                    userPrompt +
+                    "\n\n【强约束】本次更新必须直接使用随附原图，禁止“复现/重绘/手绘还原/ASCII 图复刻”。" +
+                    "请新增“六、图片关联补充”小节，并为每张图插入 Markdown 原图语法 `![问答图片-序号](原图URL)`。" +
+                    "每条说明按“图中元素 -> 对应课程知识点 -> 学习建议”输出。";
+            }
+
+            LOG.info(
+                "调用 AI 生成讲解，模式: {}, 提示词: {}, qa图片数: {}",
+                isUpdateFromQA ? "更新" : "首次生成",
+                userPrompt,
+                recentQaImageUrls.size()
+            );
+            String aiExplanation = isUpdateFromQA && !recentQaImageUrls.isEmpty()
+                ? openAIService.chatWithVision(effectiveUserPrompt, systemPrompt, recentQaImageUrls)
+                : openAIService.chat(effectiveUserPrompt, systemPrompt);
+
+            if (isUpdateFromQA && !recentQaImageUrls.isEmpty()) {
+                aiExplanation = ensureImageSection(aiExplanation, recentQaImageUrls, buildImageQaHighlights(id));
+            }
 
             com.mycompany.myapp.service.dto.LectureDTO savedLecture = lectureService.createLecture(
                 id,
@@ -651,7 +682,8 @@ public class VideoResource {
         prompt.append("1. 针对学生提问较多的知识点，增加更详细的解释\n");
         prompt.append("2. 补充学生可能遗漏或不理解的内容\n");
         prompt.append("3. 保持原有讲稿的结构和格式\n");
-        prompt.append("4. 在相关位置标注【新增】或【补充】\n\n");
+        prompt.append("4. 在相关位置标注【新增】或【补充】\n");
+        prompt.append("5. 若问答中包含图片，请结合图片细节更新讲稿，不要忽略图片信息\n\n");
 
         prompt.append("【输出格式要求】\n");
         prompt.append("保持与原讲稿相同的结构：\n");
@@ -659,7 +691,14 @@ public class VideoResource {
         prompt.append("- 为什么学这个\n");
         prompt.append("- 核心概念（问题-讲解-举例-注意）\n");
         prompt.append("- 课堂小测\n");
-        prompt.append("- 学习建议\n\n");
+        prompt.append("- 学习建议\n");
+        prompt.append("- 六、图片关联补充（如果问答中有图片则必须输出）\n\n");
+
+        prompt.append("【图片关联补充写作规范】\n");
+        prompt.append("1. 必须直接引用原图，不要复现、重绘、ASCII 还原图片。\n");
+        prompt.append("2. 每张图都要输出 Markdown 图片语法：![问答图片-序号](原图URL)。\n");
+        prompt.append("3. 每条说明都按“图中元素 -> 知识点 -> 学习动作”输出。\n");
+        prompt.append("4. 若模型无法读取图片，要明确写“图片读取失败，未纳入本次讲稿更新”。\n\n");
 
         prompt.append("【视频标题】").append(video.getTitle()).append("\n\n");
         prompt.append("【视频字幕内容】\n").append(subtitleContent);
@@ -672,11 +711,19 @@ public class VideoResource {
      */
     private String getQAHistory(Long videoId) {
         StringBuilder history = new StringBuilder();
-        var qaList = videoQARepository.findByVideoId(videoId, org.springframework.data.domain.PageRequest.of(0, 10));
+        var qaList = getRecentQAPage(videoId);
         int index = 1;
         for (var qa : qaList.getContent()) {
             history.append("**问题").append(index).append(":** ").append(qa.getUserQuestion()).append("\n");
-            history.append("**回答:** ").append(qa.getAiAnswer()).append("\n\n");
+            history.append("**回答摘要:** ").append(compactText(qa.getAiAnswer(), ANSWER_SUMMARY_MAX_LENGTH)).append("\n\n");
+            List<String> imageUrls = parseImageUrls(qa.getImageUrls());
+            if (!imageUrls.isEmpty()) {
+                history.append("**问题图片:**\n");
+                for (int i = 0; i < imageUrls.size(); i++) {
+                    history.append("- 图").append(i + 1).append(": ").append(imageUrls.get(i)).append("\n");
+                }
+                history.append("\n");
+            }
             index++;
         }
         return history.toString();
@@ -686,8 +733,91 @@ public class VideoResource {
      * 获取最近的问答ID列表
      */
     private String getRecentQaIds(Long videoId) {
-        var qaList = videoQARepository.findByVideoId(videoId, org.springframework.data.domain.PageRequest.of(0, 10));
+        var qaList = getRecentQAPage(videoId);
         return qaList.getContent().stream().map(qa -> qa.getId().toString()).reduce((a, b) -> a + "," + b).orElse(null);
+    }
+
+    private List<String> getRecentQaImageUrls(Long videoId) {
+        return getRecentQAPage(videoId)
+            .getContent()
+            .stream()
+            .flatMap(qa -> parseImageUrls(qa.getImageUrls()).stream())
+            .filter(url -> url.startsWith("http://") || url.startsWith("https://"))
+            .distinct()
+            .limit(8)
+            .collect(Collectors.toList());
+    }
+
+    private org.springframework.data.domain.Page<VideoQA> getRecentQAPage(Long videoId) {
+        return videoQARepository.findByVideoId(videoId, PageRequest.of(0, UPDATE_QA_FETCH_SIZE, Sort.by(Sort.Direction.DESC, "id")));
+    }
+
+    private List<String> parseImageUrls(String rawJson) {
+        if (rawJson == null || rawJson.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            return OBJECT_MAPPER.readValue(rawJson, OBJECT_MAPPER.getTypeFactory().constructCollectionType(List.class, String.class));
+        } catch (Exception e) {
+            LOG.debug("Failed to parse imageUrls json", e);
+            return Collections.emptyList();
+        }
+    }
+
+    private String compactText(String text, int maxLength) {
+        if (text == null) {
+            return "";
+        }
+        String normalized = text.replace("\r", "").replace("\n", " ").replaceAll("\\s{2,}", " ").trim();
+        if (normalized.length() <= maxLength) {
+            return normalized;
+        }
+        return normalized.substring(0, Math.max(0, maxLength - 1)) + "…";
+    }
+
+    private String buildImageQaHighlights(Long videoId) {
+        List<VideoQA> imageQAs = getRecentQAPage(videoId)
+            .getContent()
+            .stream()
+            .filter(qa -> !parseImageUrls(qa.getImageUrls()).isEmpty())
+            .limit(IMAGE_QA_HIGHLIGHT_MAX)
+            .collect(Collectors.toList());
+
+        if (imageQAs.isEmpty()) {
+            return "";
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < imageQAs.size(); i++) {
+            VideoQA qa = imageQAs.get(i);
+            sb.append("- 图像问答").append(i + 1).append("：\n");
+            sb.append("  - 提问：").append(compactText(qa.getUserQuestion(), 140)).append("\n");
+            sb.append("  - 回答摘要：").append(compactText(qa.getAiAnswer(), 220)).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private String ensureImageSection(String lecture, List<String> imageUrls, String highlights) {
+        if (lecture == null) {
+            lecture = "";
+        }
+        boolean hasEmbeddedImage = imageUrls.stream().anyMatch(lecture::contains) || lecture.contains("![");
+        boolean alreadyHasImageSection = lecture.contains("图片关联补充") && hasEmbeddedImage;
+        if (alreadyHasImageSection) {
+            return lecture;
+        }
+
+        StringBuilder appendix = new StringBuilder(lecture);
+        appendix.append("\n\n## 六、图片关联补充（系统兜底）\n");
+        appendix.append("本次更新已接入问答图片，共 ").append(imageUrls.size()).append(" 张。以下直接引用原图：\n\n");
+        for (int i = 0; i < imageUrls.size(); i++) {
+            appendix.append("### 图").append(i + 1).append("\n");
+            appendix.append("![问答图片-").append(i + 1).append("](").append(imageUrls.get(i)).append(")\n\n");
+        }
+        if (highlights != null && !highlights.isBlank()) {
+            appendix.append("基于历史图像问答的重点摘要：\n").append(highlights);
+        }
+        return appendix.toString();
     }
 
     private boolean hasUsableLecture(Long videoId) {
