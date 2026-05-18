@@ -7,6 +7,9 @@ import {
   getFileTree,
   deleteFileNode,
   FileNodeTreeDTO,
+  NoSubtitleVideoInfo,
+  VideoProcessStatus,
+  reuploadVideoForSubtitle,
   uploadVideo,
   batchCreateFolders,
   regenerateEmptyLectures,
@@ -22,6 +25,9 @@ import { detectDuplicates, DuplicateInfo } from '../../utils/duplicateDetector';
 import { UploadProgress } from '../UploadProgress/UploadProgress';
 import { UploadPreview } from '../UploadPreview/UploadPreview';
 import { BatchProgress, BatchFileStatus, UploadStatus } from '../BatchProgress/BatchProgress';
+import { BatchRegenerateDialog } from './BatchRegenerateDialog';
+import { NoSubtitleFilesDialog } from './NoSubtitleFilesDialog';
+import type { NoSubtitleBatchReuploadItem, NoSubtitleBatchReuploadProgress, NoSubtitleBatchReuploadResult } from './NoSubtitleFilesDialog';
 
 interface FileTreeProps {
   onVideoSelect: (videoId: number) => void;
@@ -52,6 +58,22 @@ const sortTreeNodes = (items: FileNodeTreeDTO[]): FileNodeTreeDTO[] => {
     .sort(compareTreeNode);
 };
 
+const shouldRetryReupload = (error: any): boolean => {
+  const message = String(error?.message || '').toLowerCase();
+  const detail = String(error?.response?.data?.detail || '').toLowerCase();
+  const code = String(error?.code || '').toLowerCase();
+  return (
+    code.includes('econnaborted') ||
+    message.includes('timeout') ||
+    message.includes('network') ||
+    message.includes('aborted') ||
+    detail.includes('remote peer closed') ||
+    detail.includes('ut000128')
+  );
+};
+
+const waitMs = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLecturesTriggered }) => {
   const [nodes, setNodes] = useState<FileNodeTreeDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -62,7 +84,11 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLec
   const [lastSelectedNodeId, setLastSelectedNodeId] = useState<number | null>(null);
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [showAiOptimize, setShowAiOptimize] = useState(false);
+  const [showRegenerateDialog, setShowRegenerateDialog] = useState(false);
   const [isRegeneratingEmptyLectures, setIsRegeneratingEmptyLectures] = useState(false);
+  const [regenerateSummary, setRegenerateSummary] = useState<string[] | null>(null);
+  const [noSubtitleVideos, setNoSubtitleVideos] = useState<NoSubtitleVideoInfo[]>([]);
+  const [showNoSubtitleDialog, setShowNoSubtitleDialog] = useState(false);
   const nodesContainerRef = useRef<HTMLDivElement>(null);
   const nodesRef = useRef<FileNodeTreeDTO[]>([]);
 
@@ -221,35 +247,145 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLec
     loadFileTree();
   };
 
-  const handleRegenerateEmptyLectures = async () => {
+  const handleRegenerateEmptyLectures = async (targetStatuses: VideoProcessStatus[], maxConcurrency: number) => {
     if (isRegeneratingEmptyLectures) return;
 
     setIsRegeneratingEmptyLectures(true);
     try {
-      const result = await regenerateEmptyLectures();
-      const summary = [
+      const result = await regenerateEmptyLectures({ targetStatuses, maxConcurrency });
+      const noSubtitleList = result.skippedNoSubtitleVideos || [];
+      const summary: string[] = [
         `已扫描视频: ${result.totalVideos}`,
         `已触发重生成: ${result.triggered}`,
+        `执行并发数: ${result.appliedConcurrency}`,
         `跳过(已有讲稿): ${result.skippedHasLecture}`,
         `跳过(无字幕): ${result.skippedNoSubtitle}`,
         `跳过(处理中): ${result.skippedInProgress}`,
+        `跳过(未选状态): ${result.skippedStatusUnselected}`,
         `跳过(视频缺失): ${result.skippedMissingVideo}`,
       ];
       if (result.skippedFailedTrigger > 0) {
         summary.push(`触发失败: ${result.skippedFailedTrigger}`);
       }
+      if (noSubtitleList.length > 0) {
+        summary.push(`无字幕文件清单: ${noSubtitleList.length}（可点击查看）`);
+      }
 
-      window.alert(summary.join('\n'));
+      setRegenerateSummary(summary);
+      setNoSubtitleVideos(noSubtitleList);
+      setShowRegenerateDialog(false);
 
       if (result.triggered > 0) {
         onRegenerateEmptyLecturesTriggered?.();
       }
     } catch (err) {
       console.error('Failed to regenerate empty lectures:', err);
-      window.alert('批量重生成失败，请稍后重试');
+      setRegenerateSummary(['批量重生成失败，请稍后重试']);
+      setNoSubtitleVideos([]);
+      setShowNoSubtitleDialog(false);
+      setShowRegenerateDialog(false);
     } finally {
       setIsRegeneratingEmptyLectures(false);
     }
+  };
+
+  const handleReuploadNoSubtitleVideo = async (videoId: number, file: File) => {
+    await uploadWithRetry(videoId, file);
+    setNoSubtitleVideos(prev => prev.filter(item => item.videoId !== videoId));
+    onRegenerateEmptyLecturesTriggered?.();
+    await loadFileTree();
+  };
+
+  const uploadWithRetry = async (videoId: number, file: File): Promise<void> => {
+    const maxAttempts = 2;
+    let lastError: any;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        await reuploadVideoForSubtitle(videoId, file);
+        return;
+      } catch (reuploadErr: any) {
+        lastError = reuploadErr;
+        if (attempt >= maxAttempts || !shouldRetryReupload(reuploadErr)) {
+          throw reuploadErr;
+        }
+        await waitMs(1200 * attempt);
+      }
+    }
+    throw lastError;
+  };
+
+  const handleBatchReuploadNoSubtitleVideos = async (
+    items: NoSubtitleBatchReuploadItem[],
+    maxConcurrency: number,
+    onProgress?: (progress: NoSubtitleBatchReuploadProgress) => void,
+  ): Promise<NoSubtitleBatchReuploadResult> => {
+    if (items.length === 0) {
+      return { successVideoIds: [], failed: [] };
+    }
+
+    const appliedConcurrency = Math.max(1, Math.min(8, Number.isFinite(maxConcurrency) ? Math.floor(maxConcurrency) : 1));
+    const total = items.length;
+    const successVideoIds: number[] = [];
+    const failed: Array<{ videoId: number; message: string }> = [];
+    let completed = 0;
+    let success = 0;
+    let failedCount = 0;
+    let cursor = 0;
+
+    const runWorker = async () => {
+      while (true) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= items.length) {
+          return;
+        }
+
+        const item = items[index];
+        try {
+          await uploadWithRetry(item.videoId, item.file);
+          success += 1;
+          completed += 1;
+          successVideoIds.push(item.videoId);
+          onProgress?.({
+            videoId: item.videoId,
+            sourcePath: item.sourcePath,
+            matchedPath: item.matchedPath,
+            total,
+            completed,
+            success,
+            failed: failedCount,
+            status: 'success',
+          });
+        } catch (reuploadErr: any) {
+          const message = reuploadErr?.response?.data?.detail || reuploadErr?.response?.data?.message || reuploadErr?.message || '补传失败';
+          failedCount += 1;
+          completed += 1;
+          failed.push({ videoId: item.videoId, message });
+          onProgress?.({
+            videoId: item.videoId,
+            sourcePath: item.sourcePath,
+            matchedPath: item.matchedPath,
+            total,
+            completed,
+            success,
+            failed: failedCount,
+            status: 'failed',
+            message,
+          });
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(appliedConcurrency, items.length) }, () => runWorker()));
+
+    if (successVideoIds.length > 0) {
+      const successSet = new Set(successVideoIds);
+      setNoSubtitleVideos(prev => prev.filter(item => !successSet.has(item.videoId)));
+      onRegenerateEmptyLecturesTriggered?.();
+      await loadFileTree();
+    }
+
+    return { successVideoIds, failed };
   };
 
   const getTopLevelNodeIds = (nodeIds: number[]) => {
@@ -577,8 +713,13 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLec
           <Button
             color="link"
             size="sm"
-            onClick={handleRegenerateEmptyLectures}
-            title="批量重生成空讲稿"
+            onClick={() => {
+              setRegenerateSummary(null);
+              setNoSubtitleVideos([]);
+              setShowNoSubtitleDialog(false);
+              setShowRegenerateDialog(true);
+            }}
+            title="批量重生成"
             disabled={isRegeneratingEmptyLectures}
           >
             <HiArrowPath size={18} className={isRegeneratingEmptyLectures ? 'file-tree__action-icon--spinning' : ''} />
@@ -592,6 +733,24 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLec
           <UploadButton targetFolderId={selectedFolderId} targetFolderName={selectedFolderName} onUploadComplete={handleUploadComplete} />
         </div>
       </div>
+      {regenerateSummary && (
+        <Alert
+          color={regenerateSummary[0].includes('失败') ? 'danger' : 'info'}
+          className="file-tree__regenerate-summary"
+          toggle={() => setRegenerateSummary(null)}
+        >
+          {regenerateSummary.map(line => (
+            <div key={line}>{line}</div>
+          ))}
+          {noSubtitleVideos.length > 0 && (
+            <div className="file-tree__regenerate-summary-actions">
+              <Button color="link" size="sm" onClick={() => setShowNoSubtitleDialog(true)}>
+                查看无字幕文件（{noSubtitleVideos.length}）
+              </Button>
+            </div>
+          )}
+        </Alert>
+      )}
       <div className="file-tree__content">
         {isLoading && nodes.length === 0 && <FileTreeSkeleton count={5} />}
 
@@ -638,6 +797,23 @@ const FileTree: React.FC<FileTreeProps> = ({ onVideoSelect, onRegenerateEmptyLec
       />
 
       <AIDirectoryOptimizeDialog isOpen={showAiOptimize} onClose={() => setShowAiOptimize(false)} onApplied={loadFileTree} />
+
+      <BatchRegenerateDialog
+        isOpen={showRegenerateDialog}
+        isSubmitting={isRegeneratingEmptyLectures}
+        onClose={() => setShowRegenerateDialog(false)}
+        onSubmit={handleRegenerateEmptyLectures}
+      />
+
+      <NoSubtitleFilesDialog
+        isOpen={showNoSubtitleDialog}
+        files={noSubtitleVideos}
+        fileTree={nodes}
+        onClose={() => setShowNoSubtitleDialog(false)}
+        onVideoSelect={onVideoSelect}
+        onReuploadVideo={handleReuploadNoSubtitleVideo}
+        onBatchReuploadVideos={handleBatchReuploadNoSubtitleVideos}
+      />
 
       {/* 上传错误提示 */}
       {uploadError && !uploading && (
