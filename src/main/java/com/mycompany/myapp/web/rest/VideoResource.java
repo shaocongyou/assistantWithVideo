@@ -17,9 +17,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +35,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import tech.jhipster.web.util.HeaderUtil;
 import tech.jhipster.web.util.PaginationUtil;
@@ -197,6 +202,73 @@ public class VideoResource {
             cleanupTempFile(localTempVideoPath);
             LOG.error("Error uploading video", e);
             throw new BadRequestAlertException("Failed to upload video: " + e.getMessage(), ENTITY_NAME, "uploadfailed");
+        }
+    }
+
+    /**
+     * {@code POST  /videos/:id/reupload} : 补传视频文件到已有记录，并重新提取字幕。
+     */
+    @PostMapping(value = "/{id}/reupload", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @io.swagger.v3.oas.annotations.Operation(summary = "补传视频并重新提取字幕", description = "替换现有视频文件，不新增视频记录")
+    public ResponseEntity<VideoDTO> reuploadVideo(
+        @PathVariable("id") Long id,
+        @RequestParam("file") @NotNull MultipartFile file,
+        jakarta.servlet.http.HttpServletRequest request
+    ) {
+        LOG.info("REST request to reupload Video file : {}", id);
+
+        Optional<VideoDTO> existingOpt = videoService.findOne(id);
+        if (existingOpt.isEmpty()) {
+            throw new BadRequestAlertException("视频不存在", ENTITY_NAME, "idnotfound");
+        }
+
+        VideoDTO video = existingOpt.get();
+        Path localTempVideoPath = null;
+        String uploadedObjectName = null;
+        String oldFilePath = video.getFilePath();
+
+        String host = request.getServerName();
+        boolean isLocalDev = "localhost".equals(host) || "127.0.0.1".equals(host);
+
+        String originalFileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "reuploaded-video.mp4";
+
+        try {
+            video.setFileName(originalFileName);
+            video.setFileSize(file.getSize());
+            video.setStatus("PROCESSING");
+
+            if (isLocalDev) {
+                Path tempDir = Path.of(multipartTempLocation);
+                Files.createDirectories(tempDir);
+                localTempVideoPath = Files.createTempFile(tempDir, "video_reupload_", getFileExtension(originalFileName));
+                file.transferTo(localTempVideoPath);
+                video.setFilePath("local://" + originalFileName);
+            } else {
+                uploadedObjectName = r2StorageService.uploadFile(file);
+                video.setFilePath(uploadedObjectName);
+            }
+
+            video = videoService.update(video);
+
+            if (!isLocalDev && oldFilePath != null && !oldFilePath.startsWith("local://") && !oldFilePath.equals(uploadedObjectName)) {
+                try {
+                    r2StorageService.deleteFile(oldFilePath);
+                } catch (Exception ex) {
+                    LOG.warn("旧视频文件删除失败，videoId: {}, path: {}", id, oldFilePath, ex);
+                }
+            }
+
+            if (isLocalDev) {
+                videoAudioExtractService.extractAndUploadAudioFromLocalAsync(id, localTempVideoPath.toString(), originalFileName, true);
+            } else {
+                videoAudioExtractService.extractAndUploadAudioFromR2Async(id, uploadedObjectName, originalFileName);
+            }
+
+            return ResponseEntity.ok(video);
+        } catch (Exception e) {
+            cleanupTempFile(localTempVideoPath);
+            LOG.error("补传视频失败，videoId: {}", id, e);
+            throw new BadRequestAlertException("补传失败: " + e.getMessage(), ENTITY_NAME, "reuploadfailed");
         }
     }
 
@@ -449,13 +521,19 @@ public class VideoResource {
     @PostMapping("/regenerate-empty-lectures")
     @io.swagger.v3.oas.annotations.Operation(
         summary = "批量重生成空讲稿",
-        description = "扫描当前用户目录下所有视频，对无讲稿且已有字幕的视频批量触发讲稿重生成"
+        description = "扫描当前用户目录下所有视频，对无讲稿且已有字幕的视频批量触发讲稿重生成，可按状态筛选"
     )
-    public ResponseEntity<RegenerateEmptyLecturesResponse> regenerateEmptyLectures() {
+    public ResponseEntity<RegenerateEmptyLecturesResponse> regenerateEmptyLectures(
+        @RequestBody(required = false) RegenerateEmptyLecturesRequest request
+    ) {
         String currentUser = com.mycompany.myapp.security.SecurityUtils.getCurrentUserLogin()
             .orElseThrow(() -> new BadRequestAlertException("User not logged in", ENTITY_NAME, "notloggedin"));
 
         LOG.info("REST request to regenerate empty lectures for user : {}", currentUser);
+
+        Set<String> targetStatuses = parseTargetStatuses(request);
+        boolean hasStatusFilter = !targetStatuses.isEmpty();
+        int appliedConcurrency = resolveAppliedConcurrency(request);
 
         List<com.mycompany.myapp.service.dto.FileNodeTreeDTO> tree = fileNodeService.getUserFileTree(currentUser);
         Set<Long> candidateVideoIds = new LinkedHashSet<>();
@@ -463,42 +541,55 @@ public class VideoResource {
 
         RegenerateEmptyLecturesResponse response = new RegenerateEmptyLecturesResponse();
         response.setTotalVideos(candidateVideoIds.size());
+        response.setAppliedConcurrency(appliedConcurrency);
+        ExecutorService regenerateExecutor = createRegenerateExecutor(appliedConcurrency);
 
-        for (Long videoId : candidateVideoIds) {
-            Optional<VideoDTO> videoDTO = videoService.findOne(videoId);
-            if (videoDTO.isEmpty()) {
-                response.setSkippedMissingVideo(response.getSkippedMissingVideo() + 1);
-                continue;
-            }
+        try {
+            for (Long videoId : candidateVideoIds) {
+                Optional<VideoDTO> videoDTO = videoService.findOne(videoId);
+                if (videoDTO.isEmpty()) {
+                    response.setSkippedMissingVideo(response.getSkippedMissingVideo() + 1);
+                    continue;
+                }
 
-            VideoDTO video = videoDTO.get();
-            String status = video.getStatus();
-            if ("PROCESSING".equals(status) || "GENERATING_LECTURE".equals(status)) {
-                response.setSkippedInProgress(response.getSkippedInProgress() + 1);
-                continue;
-            }
+                VideoDTO video = videoDTO.get();
+                String status = video.getStatus() == null ? "" : video.getStatus().trim().toUpperCase(Locale.ROOT);
 
-            if (hasUsableLecture(videoId)) {
-                response.setSkippedHasLecture(response.getSkippedHasLecture() + 1);
-                continue;
-            }
+                if (hasUsableLecture(videoId)) {
+                    response.setSkippedHasLecture(response.getSkippedHasLecture() + 1);
+                    continue;
+                }
 
-            String subtitleContent = subtitleService.getSubtitleContentByVideoId(videoId);
-            if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
-                response.setSkippedNoSubtitle(response.getSkippedNoSubtitle() + 1);
-                continue;
-            }
+                String subtitleContent = subtitleService.getSubtitleContentByVideoId(videoId);
+                if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
+                    response.setSkippedNoSubtitle(response.getSkippedNoSubtitle() + 1);
+                    response.getSkippedNoSubtitleVideos().add(buildNoSubtitleVideoInfo(video));
+                    continue;
+                }
 
-            try {
-                video.setStatus("GENERATING_LECTURE");
-                videoService.update(video);
-                videoAudioExtractService.retryLectureGenerationAsync(videoId);
-                response.setTriggered(response.getTriggered() + 1);
-                response.getTriggeredVideoIds().add(videoId);
-            } catch (Exception ex) {
-                LOG.warn("Failed to trigger lecture regeneration for video {}", videoId, ex);
-                response.setSkippedFailedTrigger(response.getSkippedFailedTrigger() + 1);
+                if (hasStatusFilter && !targetStatuses.contains(status)) {
+                    response.setSkippedStatusUnselected(response.getSkippedStatusUnselected() + 1);
+                    continue;
+                }
+
+                if (!hasStatusFilter && ("PROCESSING".equals(status) || "GENERATING_LECTURE".equals(status))) {
+                    response.setSkippedInProgress(response.getSkippedInProgress() + 1);
+                    continue;
+                }
+
+                try {
+                    video.setStatus("GENERATING_LECTURE");
+                    videoService.update(video);
+                    submitLectureRegenerationTask(regenerateExecutor, videoId);
+                    response.setTriggered(response.getTriggered() + 1);
+                    response.getTriggeredVideoIds().add(videoId);
+                } catch (Exception ex) {
+                    LOG.warn("Failed to trigger lecture regeneration for video {}", videoId, ex);
+                    response.setSkippedFailedTrigger(response.getSkippedFailedTrigger() + 1);
+                }
             }
+        } finally {
+            regenerateExecutor.shutdown();
         }
 
         return ResponseEntity.ok(response);
@@ -838,6 +929,63 @@ public class VideoResource {
         }
     }
 
+    private Set<String> parseTargetStatuses(RegenerateEmptyLecturesRequest request) {
+        if (request == null || request.getTargetStatuses() == null || request.getTargetStatuses().isEmpty()) {
+            return Collections.emptySet();
+        }
+
+        return request
+            .getTargetStatuses()
+            .stream()
+            .filter(Objects::nonNull)
+            .map(status -> status.trim().toUpperCase(Locale.ROOT))
+            .filter(status -> !status.isEmpty())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private int resolveAppliedConcurrency(RegenerateEmptyLecturesRequest request) {
+        int defaultConcurrency = 2;
+        int maxAllowedConcurrency = 12;
+        if (request == null || request.getMaxConcurrency() == null) {
+            return defaultConcurrency;
+        }
+        return Math.max(1, Math.min(maxAllowedConcurrency, request.getMaxConcurrency()));
+    }
+
+    private ExecutorService createRegenerateExecutor(int maxConcurrency) {
+        AtomicInteger index = new AtomicInteger(1);
+        return Executors.newFixedThreadPool(maxConcurrency, runnable -> {
+            Thread thread = new Thread(runnable);
+            thread.setName("lecture-regenerate-" + index.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    private void submitLectureRegenerationTask(ExecutorService executor, Long videoId) {
+        executor.submit(() -> {
+            try {
+                String subtitleContent = subtitleService.getSubtitleContentByVideoId(videoId);
+                if (subtitleContent == null || subtitleContent.trim().isEmpty()) {
+                    LOG.warn("Video {} subtitle is empty when task started, skip regeneration", videoId);
+                    return;
+                }
+                videoAudioExtractService.generateAiLecture(videoId, subtitleContent);
+            } catch (Exception ex) {
+                LOG.warn("Batch regenerate task failed for video {}", videoId, ex);
+            }
+        });
+    }
+
+    private NoSubtitleVideoInfo buildNoSubtitleVideoInfo(VideoDTO video) {
+        NoSubtitleVideoInfo info = new NoSubtitleVideoInfo();
+        info.setVideoId(video.getId());
+        info.setTitle(video.getTitle());
+        info.setFileName(video.getFileName());
+        info.setStatus(video.getStatus());
+        return info;
+    }
+
     private void saveOrUpdateSubtitle(Long videoId, VideoDTO video, String subtitleContent) {
         com.mycompany.myapp.service.dto.SubtitleDTO subtitleDTO = new com.mycompany.myapp.service.dto.SubtitleDTO();
         subtitleDTO.setContent(subtitleContent);
@@ -952,18 +1100,46 @@ public class VideoResource {
     }
 
     /**
+     * 批量重生成空讲稿请求
+     */
+    public static class RegenerateEmptyLecturesRequest {
+
+        private List<String> targetStatuses = new ArrayList<>();
+        private Integer maxConcurrency;
+
+        public List<String> getTargetStatuses() {
+            return targetStatuses;
+        }
+
+        public void setTargetStatuses(List<String> targetStatuses) {
+            this.targetStatuses = targetStatuses;
+        }
+
+        public Integer getMaxConcurrency() {
+            return maxConcurrency;
+        }
+
+        public void setMaxConcurrency(Integer maxConcurrency) {
+            this.maxConcurrency = maxConcurrency;
+        }
+    }
+
+    /**
      * 批量重生成空讲稿响应
      */
     public static class RegenerateEmptyLecturesResponse {
 
         private int totalVideos;
         private int triggered;
+        private int appliedConcurrency;
         private int skippedHasLecture;
         private int skippedNoSubtitle;
         private int skippedInProgress;
+        private int skippedStatusUnselected;
         private int skippedMissingVideo;
         private int skippedFailedTrigger;
         private List<Long> triggeredVideoIds = new ArrayList<>();
+        private List<NoSubtitleVideoInfo> skippedNoSubtitleVideos = new ArrayList<>();
 
         public int getTotalVideos() {
             return totalVideos;
@@ -979,6 +1155,14 @@ public class VideoResource {
 
         public void setTriggered(int triggered) {
             this.triggered = triggered;
+        }
+
+        public int getAppliedConcurrency() {
+            return appliedConcurrency;
+        }
+
+        public void setAppliedConcurrency(int appliedConcurrency) {
+            this.appliedConcurrency = appliedConcurrency;
         }
 
         public int getSkippedHasLecture() {
@@ -1005,6 +1189,14 @@ public class VideoResource {
             this.skippedInProgress = skippedInProgress;
         }
 
+        public int getSkippedStatusUnselected() {
+            return skippedStatusUnselected;
+        }
+
+        public void setSkippedStatusUnselected(int skippedStatusUnselected) {
+            this.skippedStatusUnselected = skippedStatusUnselected;
+        }
+
         public int getSkippedMissingVideo() {
             return skippedMissingVideo;
         }
@@ -1027,6 +1219,54 @@ public class VideoResource {
 
         public void setTriggeredVideoIds(List<Long> triggeredVideoIds) {
             this.triggeredVideoIds = triggeredVideoIds;
+        }
+
+        public List<NoSubtitleVideoInfo> getSkippedNoSubtitleVideos() {
+            return skippedNoSubtitleVideos;
+        }
+
+        public void setSkippedNoSubtitleVideos(List<NoSubtitleVideoInfo> skippedNoSubtitleVideos) {
+            this.skippedNoSubtitleVideos = skippedNoSubtitleVideos;
+        }
+    }
+
+    public static class NoSubtitleVideoInfo {
+
+        private Long videoId;
+        private String title;
+        private String fileName;
+        private String status;
+
+        public Long getVideoId() {
+            return videoId;
+        }
+
+        public void setVideoId(Long videoId) {
+            this.videoId = videoId;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public String getFileName() {
+            return fileName;
+        }
+
+        public void setFileName(String fileName) {
+            this.fileName = fileName;
+        }
+
+        public String getStatus() {
+            return status;
+        }
+
+        public void setStatus(String status) {
+            this.status = status;
         }
     }
 }
