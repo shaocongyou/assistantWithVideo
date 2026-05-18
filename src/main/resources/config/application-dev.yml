@@ -162,10 +162,10 @@ siliconflow:
   api-url: ${SILICONFLOW_API_URL:https://api.siliconflow.cn/v1/audio/transcriptions}
   model: ${SILICONFLOW_MODEL:FunAudioLLM/SenseVoiceSmall}
 
-# OpenAI 兼容 API 配置（ModelScope - GLM-4）
+# OpenAI 兼容 API 配置（NVIDIA - Llama）
 openai:
   api-key: ${OPENAI_API_KEY:}
-  api-url: ${OPENAI_API_URL:https://api-inference.modelscope.cn/v1/chat/completions}
-  model: ${OPENAI_MODEL:ZhipuAI/GLM-4.7}
+  api-url: ${OPENAI_API_URL:https://integrate.api.nvidia.com/v1}
+  model: ${OPENAI_MODEL:meta/llama-4-maverick}
   max-tokens: ${OPENAI_MAX_TOKENS:16384}
   temperature: ${OPENAI_TEMPERATURE:0.7}
