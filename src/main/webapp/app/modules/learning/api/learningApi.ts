@@ -20,6 +20,7 @@ const getApiBaseUrl = (): string => {
 };
 
 const API_URL = getApiBaseUrl();
+const LARGE_UPLOAD_TIMEOUT = 30 * 60 * 1000;
 
 // ==================== 类型定义 ====================
 
@@ -148,12 +149,31 @@ export const uploadVideo = async (
     headers: {
       'Content-Type': 'multipart/form-data',
     },
+    // 覆盖全局 60s 超时，避免大文件上传中途被前端主动断开
+    timeout: LARGE_UPLOAD_TIMEOUT,
     onUploadProgress(progressEvent) {
       if (onProgress && progressEvent.total) {
         const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
         onProgress(percent);
       }
     },
+  });
+  return response.data;
+};
+
+/**
+ * 补传视频文件到已有视频记录，并重新提取字幕/生成讲稿
+ * 不会新增 video，只更新指定 videoId 的文件内容
+ */
+export const reuploadVideoForSubtitle = async (videoId: number, file: File): Promise<VideoDTO> => {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await axios.post<VideoDTO>(`${API_URL}/videos/${videoId}/reupload`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+    // 补传视频可能很大，禁用短超时导致的连接中断
+    timeout: LARGE_UPLOAD_TIMEOUT,
   });
   return response.data;
 };
@@ -270,19 +290,34 @@ export const regenerateLectureForVideo = async (videoId: number): Promise<VideoD
 export interface RegenerateEmptyLecturesResponse {
   totalVideos: number;
   triggered: number;
+  appliedConcurrency: number;
   skippedHasLecture: number;
   skippedNoSubtitle: number;
   skippedInProgress: number;
+  skippedStatusUnselected: number;
   skippedMissingVideo: number;
   skippedFailedTrigger: number;
   triggeredVideoIds: number[];
+  skippedNoSubtitleVideos: NoSubtitleVideoInfo[];
+}
+
+export interface NoSubtitleVideoInfo {
+  videoId: number;
+  title?: string;
+  fileName?: string;
+  status?: string;
+}
+
+export interface RegenerateEmptyLecturesRequest {
+  targetStatuses?: VideoProcessStatus[];
+  maxConcurrency?: number;
 }
 
 /**
  * 批量重生成当前用户目录中的空讲稿
  */
-export const regenerateEmptyLectures = async (): Promise<RegenerateEmptyLecturesResponse> => {
-  const response = await axios.post<RegenerateEmptyLecturesResponse>(`${API_URL}/videos/regenerate-empty-lectures`);
+export const regenerateEmptyLectures = async (request?: RegenerateEmptyLecturesRequest): Promise<RegenerateEmptyLecturesResponse> => {
+  const response = await axios.post<RegenerateEmptyLecturesResponse>(`${API_URL}/videos/regenerate-empty-lectures`, request ?? {});
   return response.data;
 };
 
